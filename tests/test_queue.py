@@ -87,10 +87,27 @@ def _counts(n_hours: int, value_after: int | None = None, cut: int = 0) -> pl.Da
 EMPTY_EPISODES = pl.DataFrame(
     schema={
         "port": pl.Utf8,
-        "anchor_confirm": pl.Datetime("us", "UTC"),
-        "berth_start": pl.Datetime("us", "UTC"),
+        "anchor_known_at": pl.Datetime("us", "UTC"),
+        "berth_known_at": pl.Datetime("us", "UTC"),
     }
 )
+
+
+def test_events_count_only_once_known() -> None:
+    """An arrival confirmed late (sparse AIS) must not appear in earlier features."""
+    episodes = pl.DataFrame(
+        {
+            "port": ["p"],
+            "anchor_known_at": [at(300)],  # anchored at ~h290, but only known at h300
+            "berth_known_at": [None],
+        },
+        schema=EMPTY_EPISODES.schema,
+    )
+    df = build_dataset(_counts(400), episodes, P)
+    arr = dict(zip(df["t"].to_list(), df["arrivals_24h"].to_list(), strict=True))
+    assert arr[at(299)] == 0
+    assert arr[at(300)] == 1
+    assert arr[at(324)] == 0  # out of the 24 h window
 
 
 def test_features_use_only_the_past() -> None:

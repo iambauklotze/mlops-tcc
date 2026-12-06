@@ -48,8 +48,13 @@ EPISODE_SCHEMA = {
     "anchor_zone_id": pl.Utf8,
     "anchor_start": pl.Datetime("us", "UTC"),
     "anchor_confirm": pl.Datetime("us", "UTC"),
+    # When the event became KNOWN (the point that confirmed the 30 min dwell).
+    # With sparse AIS this can be hours after start + 30 min; features must use it
+    # to avoid looking into the future (found by the serving/training parity check).
+    "anchor_known_at": pl.Datetime("us", "UTC"),
     "berth_zone_id": pl.Utf8,
     "berth_start": pl.Datetime("us", "UTC"),
+    "berth_known_at": pl.Datetime("us", "UTC"),
     "end_ts": pl.Datetime("us", "UTC"),
     "wait_h": pl.Float64,
     "status": pl.Utf8,
@@ -135,8 +140,10 @@ def _vessel_episodes(
                 "anchor_zone_id": run.zone_id,
                 "anchor_start": run.start,
                 "anchor_confirm": run.start + p.min_dwell,
+                "anchor_known_at": ts,
                 "berth_zone_id": None,
                 "berth_start": None,
+                "berth_known_at": None,
                 "arrival_observed": (
                     last_outside_run is not None and run.start - last_outside_run <= p.max_gap
                 ),
@@ -144,6 +151,7 @@ def _vessel_episodes(
         elif run.kind == BERTH and open_ep is not None:
             open_ep["berth_zone_id"] = run.zone_id
             open_ep["berth_start"] = run.start
+            open_ep["berth_known_at"] = ts
             close(open_ep, "completed", run.start)
             open_ep = None
             # Stay in the berth run: a new episode needs a new anchorage run.

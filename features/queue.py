@@ -112,13 +112,17 @@ def _event_counts_24h(times: pl.DataFrame, grid: pl.DataFrame, name: str) -> pl.
 
 
 def build_dataset(
-    counts: pl.DataFrame, episodes: pl.DataFrame, params: QueueParams
+    counts: pl.DataFrame,
+    episodes: pl.DataFrame,
+    params: QueueParams,
+    require_target: bool = True,
 ) -> pl.DataFrame:
     """Features at t (only data up to t) and target = anchored at t + horizon.
 
-    Rows without a full history (lags, seasonal window) or without a target yet
-    (t + horizon beyond the data) are dropped; `target_time` is kept so that
-    training sets can exclude labels that had not matured at a cut-off.
+    Rows without a full history (lags, seasonal window) are dropped. With
+    `require_target` (training), rows whose target is not known yet are dropped
+    too; serving passes False to get the features of the latest hours.
+    `target_time` is kept so that training sets can exclude immature labels.
     """
     h = params.horizon_h
     df = counts.sort("port", "t")
@@ -137,9 +141,10 @@ def build_dataset(
     ]
     df = df.with_columns(pl.concat_list(seas).list.median().alias("seasonal_median"))
 
-    arrivals = episodes.select(pl.col("port"), pl.col("anchor_confirm").alias("time"))
-    berthings = episodes.filter(pl.col("berth_start").is_not_null()).select(
-        pl.col("port"), (pl.col("berth_start") + pl.duration(minutes=30)).alias("time")
+    # Events count from the moment they became known, never earlier (no leakage).
+    arrivals = episodes.select(pl.col("port"), pl.col("anchor_known_at").alias("time"))
+    berthings = episodes.filter(pl.col("berth_known_at").is_not_null()).select(
+        pl.col("port"), pl.col("berth_known_at").alias("time")
     )
     df = df.join(_event_counts_24h(arrivals, df, "arrivals_24h"), on=["port", "t"])
     df = df.join(_event_counts_24h(berthings, df, "berthings_24h"), on=["port", "t"])
@@ -155,7 +160,7 @@ def build_dataset(
         df.with_columns(pl.int_range(pl.len()).over("port").alias("_i"))
         .filter(pl.col("_i") >= min_hist)
         .drop("_i")
-        .drop_nulls(["target", "seasonal_median"])
+        .drop_nulls(["target", "seasonal_median"] if require_target else ["seasonal_median"])
     )
 
 
