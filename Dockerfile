@@ -8,7 +8,8 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/app/.venv
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+# Runtime deps only: no dev tools and no training stack (MLflow stays on the notebook).
+RUN uv sync --frozen --no-default-groups --no-install-project
 
 # ---- runtime stage: minimal image, non-root, no secrets baked in
 FROM python:3.12-slim
@@ -20,6 +21,9 @@ RUN groupadd --gid ${APP_GID} app && \
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY ingest/ ingest/
+COPY features/ features/
+COPY ml/ ml/
+COPY serving/ serving/
 COPY scripts/ scripts/
 COPY config/ config/
 ENV PATH="/app/.venv/bin:${PATH}" \

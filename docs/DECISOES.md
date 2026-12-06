@@ -253,3 +253,24 @@ O histórico inteiro (3 commits) foi varrido antes do primeiro push: nenhum vaza
 
 **Ressalva honesta.** As margens sobre a persistência são pequenas (0,08 a 0,16 navio) e o teste cobre só 3 semanas. Escolher o melhor entre vários candidatos pode favorecer um deles por acaso. O monitoramento e o ciclo campeão × desafiante vão confirmar ou derrubar a escolha.
 **Alternativa descartada.** Um único modelo para os dois portos: nenhum candidato vence nos dois, e o resultado seria persistência em tudo.
+
+## 2026-12-06 · Achado · Vazamento de informação corrigido pela checagem de paridade
+
+**Contexto.** Antes de servir, as variáveis calculadas pelo job de previsão foram comparadas com as do treino na mesma hora. Santos divergiu: `arrivals_24h` deu 3 no treino e 2 no job.
+**Causa.** O treino datava a chegada em "início + 30 min", mas com AIS esparso o fundeio só é confirmado no próximo sinal, às vezes horas depois. O treino via chegadas que ainda não eram conhecidas naquela hora.
+**Correção.** Os episódios passam a registrar quando cada evento ficou conhecido (`anchor_known_at`, `berth_known_at`), e as variáveis usam esses horários. Um teste automatizado cobre o caso. Depois da correção, a paridade é exata nos dois portos.
+**Efeito (walk-forward, MAE em navios).**
+- Rio: random forest 2,63 → 2,67; persistência 2,79.
+- Santos: regressão linear 3,48 → 3,51; persistência 3,56.
+- Árvore de decisão no Rio: 2,76 → 3,09. Era o modelo que mais se beneficiava do vazamento.
+- **Os campeões não mudam e vencem sem o vazamento.**
+
+## 2026-12-06 · PE-3 dia 3 · Serving em lote horário
+
+**Decisão.**
+- **Job horário** (`serving/predict_job.py`): lê os últimos 9 dias de dado bruto, só na região dos portos, reconstrói as variáveis exatamente como no treino, prevê com o campeão de cada porto e grava o log de previsões (`data/predictions/log.jsonl`), que é a base do monitoramento com rótulo atrasado.
+- **API FastAPI** (`serving/app.py`): só leitura, com `/health`, `/predictions/latest`, `/predictions` e `/champion`.
+- **Containers:** imagem `mlops-tcc/app:dev` (826 MB, sem MLflow) separada da do coletor. API com limite de 192 MB (usa cerca de 39 MB). Job com limite de 700 MB (pico medido de cerca de 430 MB).
+- **Acesso:** só pelo próprio servidor (`127.0.0.1:8000`), via túnel SSH. O firewall continua só com a porta 22.
+
+**Alternativa descartada.** Inferência a cada requisição: reconstruir as variáveis custa cerca de 30 s e 430 MB, o que não cabe numa API em 1 GB. Previsão em lote é o padrão adequado para um horizonte de 12 h.

@@ -30,3 +30,36 @@ services:
       options:
         max-size: 10m
         max-file: "5"
+
+  # Prediction API (P-22/P-23). Own image tag, so building it never touches the
+  # collector container. Reachable only from the server itself (SSH tunnel).
+  api:
+    build: .
+    image: mlops-tcc/app:dev
+    restart: unless-stopped
+    command: ["uvicorn", "serving.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes:
+      - ./data:/app/data:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    deploy:
+      resources:
+        limits:
+          memory: 192m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # Hourly batch prediction (run by the host crontab, not kept running).
+  predictor:
+    image: mlops-tcc/app:dev
+    profiles: ["jobs"]
+    command: ["python", "-m", "serving.predict_job"]
+    volumes:
+      - ./data:/app/data
+    deploy:
+      resources:
+        limits:
+          memory: 700m
