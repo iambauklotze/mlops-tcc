@@ -1,51 +1,82 @@
-"""Plan B predictors (P-22): gradient boosting and the two baselines, one interface.
+"""Plan B predictors (P-22, P-26): four models and two baselines, one interface.
 
-A "predictor" is either the trained model or a baseline rule. The serving layer and
-the champion/challenger logic treat them the same way, so a baseline can be the
-champion when the model does not beat it (honest default, P-18 section 7).
+A "predictor" is a baseline rule or a fitted model. The serving layer and the
+champion/challenger logic treat them the same way, so a baseline can be the
+champion when no model beats it (honest default, P-18 section 7).
+
+P-26: models predict the 12 h CHANGE of the queue (target - anchored now) and the
+forecast is `anchored now + predicted change`. The champion is chosen per port.
 """
 
 from __future__ import annotations
 
 import json
+import shutil
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import joblib
 import numpy as np
 import polars as pl
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.tree import DecisionTreeRegressor
 
 from features.queue import FEATURES
 
-KINDS = ("gbm", "persistence", "seasonal")
-MODEL_PARAMS = {
-    "loss": "absolute_error",  # the metric is MAE (P-22)
-    "learning_rate": 0.05,
-    "max_iter": 300,
-    "max_leaf_nodes": 15,
-    "min_samples_leaf": 20,
-    "l2_regularization": 1.0,
-    "random_state": 0,
+BASELINES = ("persistence", "seasonal")
+
+# Candidate models (P-26). Hyperparameters are fixed, simple and conservative:
+# with ~3 weeks of test data, tuning would mostly fit noise.
+MODELS: dict[str, Callable[[], object]] = {
+    "linear": lambda: make_pipeline(StandardScaler(), Ridge(alpha=1.0)),
+    "tree": lambda: DecisionTreeRegressor(max_depth=5, min_samples_leaf=20, random_state=0),
+    "forest": lambda: RandomForestRegressor(
+        n_estimators=300, min_samples_leaf=10, max_features=0.5, random_state=0, n_jobs=-1
+    ),
+    "gbm": lambda: HistGradientBoostingRegressor(
+        loss="absolute_error",
+        learning_rate=0.05,
+        max_iter=300,
+        max_leaf_nodes=15,
+        min_samples_leaf=20,
+        l2_regularization=1.0,
+        random_state=0,
+    ),
+}
+KINDS = BASELINES + tuple(MODELS)
+LABELS = {
+    "persistence": "persistência",
+    "seasonal": "sazonal",
+    "linear": "regressão linear",
+    "tree": "árvore de decisão",
+    "forest": "random forest",
+    "gbm": "gradient boosting",
 }
 
 
-def fit_gbm(train: pl.DataFrame) -> HistGradientBoostingRegressor:
-    model = HistGradientBoostingRegressor(**MODEL_PARAMS)
-    model.fit(train.select(FEATURES).to_numpy(), train["target"].to_numpy())
+def fit(kind: str, train: pl.DataFrame):
+    """Fit a model on the 12 h change of the queue."""
+    model = MODELS[kind]()
+    change = train["target"].to_numpy() - train["anchored"].to_numpy()
+    model.fit(train.select(FEATURES).to_numpy(), change)
     return model
 
 
 def predict(kind: str, rows: pl.DataFrame, model=None) -> np.ndarray:
-    """Predicted queue at t + 12 h for each row (rounding is left to the caller)."""
+    """Predicted queue at t + 12 h for each row (never negative)."""
+    now = rows["anchored"].cast(pl.Float64).to_numpy()
     if kind == "persistence":
-        return rows["anchored"].cast(pl.Float64).to_numpy()
+        return now
     if kind == "seasonal":
         return rows["seasonal_median"].to_numpy()
-    if kind == "gbm":
+    if kind in MODELS:
         if model is None:
-            raise ValueError("gbm predictor needs a fitted model")
-        return np.clip(model.predict(rows.select(FEATURES).to_numpy()), 0, None)
+            raise ValueError(f"{kind} predictor needs a fitted model")
+        return np.clip(now + model.predict(rows.select(FEATURES).to_numpy()), 0, None)
     raise ValueError(f"unknown predictor kind: {kind}")
 
 
@@ -55,33 +86,35 @@ def mae(y, yhat) -> float:
 
 @dataclass
 class ChampionMeta:
-    kind: str
+    """What is served, per port (P-26)."""
+
+    kinds: dict[str, str]  # port -> predictor kind
     version: int
-    trained_until: str  # last target_time used in training (UTC ISO)
+    trained_until: str  # last target_time used in training (UTC)
     features: list[str] = field(default_factory=lambda: list(FEATURES))
     walk_forward_mae: dict[str, dict[str, float]] = field(default_factory=dict)
     mlflow_run_id: str | None = None
     reason: str = ""
 
 
-def save_champion(dir_: Path, meta: ChampionMeta, model=None) -> None:
-    """Write the served predictor: meta.json (+ model.joblib for gbm). Atomic swap."""
+def save_champion(dir_: Path, meta: ChampionMeta, models: dict[str, object]) -> None:
+    """Write meta.json and one joblib per model kind in use; keep one backup."""
     tmp = dir_.with_name(dir_.name + ".tmp")
-    tmp.mkdir(parents=True, exist_ok=True)
-    if meta.kind == "gbm":
-        joblib.dump(model, tmp / "model.joblib")
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    tmp.mkdir(parents=True)
+    for kind in set(meta.kinds.values()) & set(MODELS):
+        joblib.dump(models[kind], tmp / f"{kind}.joblib")
     (tmp / "meta.json").write_text(json.dumps(asdict(meta), indent=2), encoding="utf-8")
+    old = dir_.with_name(dir_.name + ".old")
     if dir_.exists():
-        old = dir_.with_name(dir_.name + ".old")
         if old.exists():
-            for f in old.iterdir():
-                f.unlink()
-            old.rmdir()
+            shutil.rmtree(old)
         dir_.rename(old)
     tmp.rename(dir_)
 
 
-def load_champion(dir_: Path):
+def load_champion(dir_: Path) -> tuple[ChampionMeta, dict[str, object]]:
     meta = ChampionMeta(**json.loads((dir_ / "meta.json").read_text(encoding="utf-8")))
-    model = joblib.load(dir_ / "model.joblib") if meta.kind == "gbm" else None
-    return meta, model
+    models = {k: joblib.load(dir_ / f"{k}.joblib") for k in set(meta.kinds.values()) & set(MODELS)}
+    return meta, models

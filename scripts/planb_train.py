@@ -1,12 +1,12 @@
-"""Train and select the Plan B champion with weekly walk-forward (P-22, P-23).
+"""Train and select the Plan B champion per port with weekly walk-forward (P-22, P-26).
 
 1. Rebuild the hourly dataset from the treated layer (scripts.planb_eval.build).
-2. Walk-forward: for each test week, fit the model on matured labels only and
-   compare its MAE with persistence and seasonal, per port.
-3. Champion rule (P-22): the model is champion only if its pooled MAE beats BOTH
-   baselines in BOTH ports; otherwise the best baseline is served.
-4. Log everything to MLflow (local SQLite store under data/mlflow), register the
-   final model, and export the served predictor to data/models/champion.
+2. Walk-forward: for each test week, fit every candidate on matured labels only
+   and compare with the persistence and seasonal baselines, per port.
+3. Champion rule (P-26): per port, the model with the lowest pooled MAE that beats
+   BOTH baselines in that port; if none does, the best baseline is served.
+4. Log everything to MLflow (SQLite store under data/mlflow), register the
+   champion models and export the served predictors to data/models/champion.
 
 Run: python -m scripts.planb_train [--data-dir data]
 """
@@ -23,19 +23,28 @@ import mlflow
 import polars as pl
 
 from features.queue import FEATURES, QueueParams
-from ml.planb import KINDS, MODEL_PARAMS, ChampionMeta, fit_gbm, mae, predict, save_champion
+from ml.planb import (
+    BASELINES,
+    KINDS,
+    LABELS,
+    MODELS,
+    ChampionMeta,
+    fit,
+    mae,
+    predict,
+    save_champion,
+)
 from scripts.planb_eval import build, folds
 
 EXPERIMENT = "planb-queue"
-REGISTERED = "planb-queue-gbm"
 
 
 def walk_forward(df: pl.DataFrame, first_test: datetime) -> pl.DataFrame:
     rows = []
     for name, train, test in folds(df, first_test):
-        model = fit_gbm(train)
+        models = {k: fit(k, train) for k in MODELS}
         for kind in KINDS:
-            yhat = predict(kind, test, model)
+            yhat = predict(kind, test, models.get(kind))
             for port in sorted(test["port"].unique().to_list()):
                 m = (test["port"] == port).to_numpy()
                 rows.append(
@@ -61,14 +70,19 @@ def pooled(res: pl.DataFrame) -> dict[str, dict[str, float]]:
     return out
 
 
-def choose(scores: dict[str, dict[str, float]]) -> tuple[str, str]:
-    wins = {p: s["gbm"] < min(s["persistence"], s["seasonal"]) for p, s in scores.items()}
-    if all(wins.values()):
-        return "gbm", "model beats both baselines in every port"
-    total = {k: sum(s[k] for s in scores.values()) for k in ("persistence", "seasonal")}
-    best = min(total, key=total.get)
-    lost = ", ".join(p for p, w in wins.items() if not w)
-    return best, f"model did not beat both baselines in: {lost}; serving best baseline"
+def choose(scores: dict[str, dict[str, float]]) -> tuple[dict[str, str], str]:
+    """Per port: best model that beats both baselines, else the best baseline."""
+    kinds, notes = {}, []
+    for port, s in sorted(scores.items()):
+        bar = min(s[b] for b in BASELINES)
+        winners = {k: v for k, v in s.items() if k in MODELS and v < bar}
+        if winners:
+            kinds[port] = min(winners, key=winners.get)
+            notes.append(f"{port}: {kinds[port]} beats both baselines")
+        else:
+            kinds[port] = min(BASELINES, key=lambda b: s[b])
+            notes.append(f"{port}: no model beats both baselines, serving {kinds[port]}")
+    return kinds, "; ".join(notes)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -92,12 +106,13 @@ def main(argv: list[str] | None = None) -> int:
     first = datetime.fromisoformat(args.first_test).replace(tzinfo=UTC)
     res = walk_forward(df, first)
     scores = pooled(res)
-    kind, reason = choose(scores)
+    kinds, reason = choose(scores)
 
     with mlflow.start_run(run_name=f"train-{datetime.now(UTC):%Y%m%dT%H%MZ}") as run:
-        mlflow.log_params({f"gbm_{k}": v for k, v in MODEL_PARAMS.items()})
         mlflow.log_params(
             {
+                "target_form": "12h change over persistence",
+                "candidates": ",".join(MODELS),
                 "max_age_h": params.max_age.total_seconds() / 3600,
                 "horizon_h": params.horizon_h,
                 "n_features": len(FEATURES),
@@ -111,39 +126,46 @@ def main(argv: list[str] | None = None) -> int:
             for k, v in s.items():
                 mlflow.log_metric(f"wf_mae_{port}_{k}", v)
         mlflow.log_text(res.write_csv(), "walk_forward_by_fold.csv")
-        mlflow.set_tags({"champion_kind": kind, "champion_reason": reason})
+        mlflow.set_tags({f"champion_{p}": k for p, k in kinds.items()} | {"reason": reason})
 
-        model = fit_gbm(df)  # final fit on every matured label
-        info = mlflow.sklearn.log_model(
-            model,
-            name="model",
-            registered_model_name=REGISTERED,
-            input_example=df.select(FEATURES).head(3).to_pandas(),
-            # Trained here, by us: safe to trust sklearn's internal tree type.
-            skops_trusted_types=[
-                "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"
-            ],
-        )
         client = mlflow.MlflowClient()
-        version = int(info.registered_model_version)
-        if kind == "gbm":
-            client.set_registered_model_alias(REGISTERED, "champion", version)
-        client.set_model_version_tag(REGISTERED, str(version), "walk_forward_winner", kind)
+        final = {k: fit(k, df) for k in set(kinds.values()) & set(MODELS)}
+        version = run.info.start_time  # monotonic id shared by all ports of this run
+        for kind, model in final.items():
+            name = f"planb-queue-{kind}"
+            info = mlflow.sklearn.log_model(
+                model,
+                name=f"model_{kind}",
+                registered_model_name=name,
+                input_example=df.select(FEATURES).head(3).to_pandas(),
+                serialization_format="cloudpickle",
+            )
+            for port, k in kinds.items():
+                if k == kind:
+                    client.set_registered_model_alias(
+                        name, f"champion-{port}", int(info.registered_model_version)
+                    )
 
         meta = ChampionMeta(
-            kind=kind,
+            kinds=kinds,
             version=version,
             trained_until=str(df["target_time"].max()),
             walk_forward_mae=scores,
             mlflow_run_id=run.info.run_id,
             reason=reason,
         )
-        save_champion(args.data_dir / "models" / "champion", meta, model if kind == "gbm" else None)
+        save_champion(args.data_dir / "models" / "champion", meta, final)
 
-    with pl.Config(tbl_rows=40, float_precision=2):
-        print(res.pivot(on="kind", index=["fold", "port"], values="mae"))
-    print("pooled MAE:", scores)
-    print(f"champion: {kind} (model version {version}) - {reason}")
+    table = (
+        res.group_by("port", "kind")
+        .agg(((pl.col("mae") * pl.col("n")).sum() / pl.col("n").sum()).round(2).alias("mae"))
+        .with_columns(pl.col("kind").replace(LABELS).alias("modelo"))
+        .pivot(on="port", index="modelo", values="mae")
+        .sort("rio")
+    )
+    with pl.Config(tbl_rows=20, float_precision=2):
+        print(table)
+    print(f"champion: {kinds} - {reason}")
     return 0
 
 

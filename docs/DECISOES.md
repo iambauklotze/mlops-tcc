@@ -230,3 +230,26 @@ O histórico inteiro (3 commits) foi varrido antes do primeiro push: nenhum vaza
 - Santos: persistência 3,56; sazonal 3,67; gradient boosting 4,12.
 
 **Consequência.** Pela regra da P-22, o campeão servido é a **persistência**. O modelo foi registrado no MLflow como `planb-queue-gbm` v1, sem o alias de campeão.
+
+## 2026-12-06 · P-26 · Aprovada · Quatro modelos, previsão da variação e campeão por porto
+
+**Contexto.** O professor sugeriu comparar outros modelos, como árvore de decisão. Uma análise prévia mostrou que prever a **variação** da fila em 12 h é melhor do que prever o nível, em todos os modelos.
+**Decisão.**
+- Candidatos: regressão linear (Ridge), árvore de decisão, random forest e gradient boosting, todos prevendo a variação. A previsão é a fila atual mais a variação prevista.
+- Campeão **por porto**: o candidato com menor MAE que vença os dois baselines naquele porto. Se nenhum vencer, o melhor baseline é servido.
+
+**Resultado (walk-forward com 3 semanas, MAE em navios).**
+
+| Modelo | Rio | Santos |
+|---|---|---|
+| random forest | **2,63** | 3,62 |
+| gradient boosting | 2,71 | 3,91 |
+| árvore de decisão | 2,76 | 3,95 |
+| persistência | 2,79 | 3,56 |
+| regressão linear | 3,58 | **3,48** |
+| sazonal | 3,82 | 3,67 |
+
+- Campeões: **random forest no Rio** e **regressão linear em Santos**, registrados no MLflow com o alias `champion-<porto>`.
+
+**Ressalva honesta.** As margens sobre a persistência são pequenas (0,08 a 0,16 navio) e o teste cobre só 3 semanas. Escolher o melhor entre vários candidatos pode favorecer um deles por acaso. O monitoramento e o ciclo campeão × desafiante vão confirmar ou derrubar a escolha.
+**Alternativa descartada.** Um único modelo para os dois portos: nenhum candidato vence nos dois, e o resultado seria persistência em tudo.
