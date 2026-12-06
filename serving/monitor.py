@@ -39,6 +39,20 @@ PSI_NOTE = (
 )
 MIN_LABELS = 24
 MAX_MODEL_AGE = timedelta(days=7)
+ANOM_HEADERS = [
+    "porto",
+    "status",
+    "fundeados",
+    "z fundeados",
+    "chegadas 24 h",
+    "z chegadas",
+    "Isolation Forest",
+]
+ANOM_NOTE = (
+    "Alerta quando |z| > 3 contra a mediana e o MAD dos 7 dias anteriores (P-18). "
+    "Isolation Forest apenas como comparação: nas anomalias sintéticas de teste, o z-score "
+    "detectou ~77% dos eventos contra ~40% do Isolation Forest."
+)
 PERF_HEADERS = [
     "porto",
     "janela",
@@ -88,9 +102,19 @@ def _drift_entry(v: float, ref: dict, n: int) -> dict:
 
 
 def read_log(path: Path) -> pl.DataFrame:
+    """Prediction log, one row per (hour, port).
+
+    When the champion changes, the same hour can be predicted twice (one record per
+    version). Only the FIRST prediction issued for an hour is kept: it is the one a
+    user saw, so it is the honest one to score.
+    """
     if not path.exists() or path.stat().st_size == 0:
         return pl.DataFrame()
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    return _as_frame(rows).unique(subset=["t", "port"], keep="first", maintain_order=True)
+
+
+def _as_frame(rows: list[dict]) -> pl.DataFrame:
     return pl.DataFrame(
         [
             {
@@ -307,6 +331,18 @@ def render_html(r: dict) -> str:
         [p, d["psi"] if d["psi"] is not None else "—", d["level"], d["n"]]
         for p, d in r["prediction_drift"].items()
     ]
+    anom_rows = [
+        [
+            p,
+            a.get("status", "—"),
+            a.get("anchored", "—"),
+            a.get("z_anchored", "—"),
+            a.get("arrivals_24h", "—"),
+            a.get("z_arrivals_24h", "—"),
+            a.get("isolation_forest_alerta", "—"),
+        ]
+        for p, a in r.get("anomalies", {}).items()
+    ]
     dq = r["data_quality"]
     status = "Retreino recomendado" if r["retrain_recommended"] else "Sem gatilho de retreino"
     reasons = "".join(f"<li>{e(x)}</li>" for x in r["retrain_reasons"]) or "<li>nenhum</li>"
@@ -326,6 +362,9 @@ def render_html(r: dict) -> str:
 <h1>Monitoramento · previsão da fila em 12 h</h1>
 <p class="sub">{e(sub)}</p>
 <div class="card"><strong>{e(status)}</strong><ul>{reasons}</ul></div>
+<h2>Anomalias de fluxo (agora)</h2>
+{table(ANOM_HEADERS, anom_rows)}
+<p class="sub">{e(ANOM_NOTE)}</p>
 <h2>4 · Desempenho real (rótulo atrasado)</h2><p class="sub">{e(perf_note)}</p>
 {table(PERF_HEADERS, perf_rows)}
 <h2>2 · Drift das entradas (PSI, últimas 48 h)</h2>

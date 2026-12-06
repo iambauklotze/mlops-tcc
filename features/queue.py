@@ -111,6 +111,19 @@ def _event_counts_24h(times: pl.DataFrame, grid: pl.DataFrame, name: str) -> pl.
     return pl.concat(rows)
 
 
+def with_event_counts(df: pl.DataFrame, episodes: pl.DataFrame) -> pl.DataFrame:
+    """Add arrivals_24h and berthings_24h to hourly (port, t) rows.
+
+    Events count from the moment they became known, never earlier (no leakage).
+    """
+    arrivals = episodes.select(pl.col("port"), pl.col("anchor_known_at").alias("time"))
+    berthings = episodes.filter(pl.col("berth_known_at").is_not_null()).select(
+        pl.col("port"), pl.col("berth_known_at").alias("time")
+    )
+    df = df.join(_event_counts_24h(arrivals, df, "arrivals_24h"), on=["port", "t"])
+    return df.join(_event_counts_24h(berthings, df, "berthings_24h"), on=["port", "t"])
+
+
 def build_dataset(
     counts: pl.DataFrame,
     episodes: pl.DataFrame,
@@ -141,13 +154,7 @@ def build_dataset(
     ]
     df = df.with_columns(pl.concat_list(seas).list.median().alias("seasonal_median"))
 
-    # Events count from the moment they became known, never earlier (no leakage).
-    arrivals = episodes.select(pl.col("port"), pl.col("anchor_known_at").alias("time"))
-    berthings = episodes.filter(pl.col("berth_known_at").is_not_null()).select(
-        pl.col("port"), pl.col("berth_known_at").alias("time")
-    )
-    df = df.join(_event_counts_24h(arrivals, df, "arrivals_24h"), on=["port", "t"])
-    df = df.join(_event_counts_24h(berthings, df, "berthings_24h"), on=["port", "t"])
+    df = with_event_counts(df, episodes)
 
     df = df.with_columns(
         pl.col("t").dt.hour().alias("hour"),

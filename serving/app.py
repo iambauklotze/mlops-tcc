@@ -11,6 +11,7 @@ Endpoints:
   GET /champion                    what is served and its walk-forward MAE
   GET /monitoring                  drift, real MAE with delayed labels, retrain triggers
   GET /monitoring/report           the same as a small HTML page
+  GET /anomalies                   flow anomaly status per port (agent persona)
 
 Run: uvicorn serving.app:app --host 0.0.0.0 --port 8000
 """
@@ -102,6 +103,15 @@ def champion() -> dict:
 def monitoring() -> dict:
     """Latest monitoring report: data quality, drift, real MAE and retrain triggers."""
     return _read_json(DATA_DIR / "monitoring" / "latest.json")
+
+
+@app.get("/anomalies")
+def anomalies() -> dict:
+    """Flow anomaly status per port at the last hourly run (robust z-score, P-18)."""
+    report = _read_json(DATA_DIR / "monitoring" / "latest.json")
+    if "anomalies" not in report:
+        raise HTTPException(status_code=503, detail="anomaly status not available yet")
+    return {"t": report["generated_at"], "ports": report["anomalies"]}
 
 
 @app.get("/monitoring/report", response_class=HTMLResponse)

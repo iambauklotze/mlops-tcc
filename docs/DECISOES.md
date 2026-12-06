@@ -302,4 +302,27 @@ O histórico inteiro (3 commits) foi varrido antes do primeiro push: nenhum vaza
 - **Primeiro alerta real:** só `arrivals_24h` passou do limiar calibrado nos dois portos (Rio 4,19 contra 2,57; Santos 5,24 contra 3,28). Foi conferido nos dados: as chegadas no Rio subiram ao máximo do período (11,8 por dia em 04/12, média de 7,7), e em Santos caíram ao mínimo (1,9 em 05/12, média de 6,8).
 
 **Alternativas descartadas.** Manter 0,25 (alarme permanente); teste KS (também sensível à autocorrelação); escolher o campeão por RMSE (mudaria um critério já definido).
+
+## 2026-12-06 · PE-3 dia 5 · Anomalias de fluxo (P-18, seção 10)
+
+**Decisão.**
+- **Método principal:** z-score robusto da fila de fundeados e das chegadas em 24 h, contra a mediana e o MAD dos 7 dias anteriores. Alerta quando |z| > 3.
+- **Comparação:** Isolation Forest sobre o vetor horário (fundeados, atracados, chegadas, atracações), treinado nos 7 dias anteriores.
+- O status entra no job horário, no relatório de monitoramento e no endpoint `/anomalies`.
+
+**Avaliação com anomalias SINTÉTICAS injetadas nas séries reais** (5 sementes, 12 blocos de 3 a 6 h por porto: picos e quedas da fila, surtos de chegadas):
+
+| Porto | Método | Eventos detectados | Precisão por hora | Alarmes falsos por dia |
+|---|---|---|---|---|
+| Rio | **z-score robusto** | **77%** | **65%** | 1,0 |
+| Rio | Isolation Forest | 42% | 38% | 1,2 |
+| Santos | **z-score robusto** | **78%** | **54%** | 1,5 |
+| Santos | Isolation Forest | 37% | 27% | 1,2 |
+
+**Ressalvas honestas.**
+- Os "alarmes falsos" são contados nas horas sem injeção, que podem conter anomalias reais; o número é um limite superior.
+- Cerca de 1 alarme por dia ainda é alto para um agente marítimo. Subir o limiar de 3 seria uma mudança de métrica e exige proposta.
+- Resultados no MLflow, experimento `flow-anomalies`.
+
+**Correção junto:** quando o campeão troca, a mesma hora pode ser prevista duas vezes. O monitoramento agora pontua só a primeira previsão de cada hora, que é a que um usuário veria.
 **Ressalva honesta.** O p95 vem de só 21 janelas: é uma calibração grosseira.
