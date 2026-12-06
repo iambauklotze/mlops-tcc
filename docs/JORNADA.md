@@ -268,6 +268,14 @@ Diário cronológico da construção do projeto, feito para **estudo** e para a 
 
 **Lição [BANCA]:** coletar desde o primeiro dia, em servidor dedicado e sem depender de ninguém olhar, salvou o projeto. Quatro semanas sem atenção humana não custaram nenhum dia de dado.
 
+### Do alvo ao serving em produção (06/12)
+
+1. **Alvo do Plano B e baselines.** Em Santos, a persistência errava 11 navios numa fila média de 17. A investigação mostrou que a recepção no fundeio cai todas as tardes e a contagem acompanhava a antena, não a fila. **[BANCA]** Com memória de 24 h (P-25) o ciclo some, e o Rio, bem coberto, quase não muda. É a prova de que a regra corrige a medição sem inflar o dado.
+2. **Primeiro treino.** O gradient boosting perdeu para a persistência nos dois portos, e a regra serviu o baseline. **[BANCA]** Critério honesto em ação.
+3. **Pedido do professor: outros modelos.** Comparamos 4 modelos (regressão linear, árvore de decisão, random forest e gradient boosting), prevendo a **variação** da fila. Campeões: random forest no Rio e regressão linear em Santos (P-26). Os ganhos são pequenos e foram declarados assim.
+4. **Vazamento pego antes do deploy.** **[BANCA]** A checagem de paridade entre as variáveis do treino e as do job de produção revelou que o treino datava chegadas antes de elas serem conhecidas. Corrigido com testes. Os campeões continuaram vencendo, e o modelo que mais "ganhava" com o vazamento, a árvore de decisão, caiu.
+5. **Deploy com confirmação.** A API (39 MB) e o job horário (cerca de 37 s, pico de 646 MB no servidor) estão em imagem separada. O coletor não foi tocado: segue sem reinícios desde 07/11.
+
 ---
 
 ## Material para a banca

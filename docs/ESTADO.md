@@ -2,8 +2,8 @@
 
 > Arquivo vivo: atualizado ao fim de cada sessão. Histórico completo em [JORNADA.md](JORNADA.md); decisões em [DECISOES.md](DECISOES.md).
 
-**Última atualização:** 06/12/2026 (início do PE-3)
-**Fase atual:** **PE-3, reta final**, na branch `feat/phase3-plan-b`. O alvo principal agora é o Plano B (P-22): navios fundeados em t+12 h, por porto.
+**Última atualização:** 06/12/2026, 03:40 UTC (dias 1 a 3 do PE-3 concluídos; serving no ar)
+**Fase atual:** **PE-3, reta final**, na branch `feat/phase3-plan-b`. O alvo principal é o Plano B (P-22): navios fundeados em t+12 h, por porto. A previsão já roda em produção a cada hora.
 **Prazo:** entrega em **12/12/2026**. A organização adiou a data, que antes era 05/12.
 
 ## Feito e verificado
@@ -21,15 +21,27 @@
   - decisão registrada na P-22 em 06/12.
 - **G1 reprocessado em 06/12, com 29,1 dias:** Santos tem 15 esperas úteis e o Rio, 122. A recepção fraca no fundeio de Santos se confirma.
 - **Repositório público** desde 14/11, para o Aliclei acessar (P-24). gitleaks em todo o histórico (20 commits) sem vazamentos; nenhum dado bruto versionado.
-- **CI verde** no último push (10/11, execução 42908536632).
+- **Alvo do Plano B** com memória de 24 h na contagem do fundeio (P-25): remove o ciclo diário de recepção de Santos.
+- **Treino** (`scripts/planb_train.py`):
+  - walk-forward com 3 semanas e 4 modelos prevendo a variação da fila;
+  - campeão por porto (P-26): **random forest no Rio** (MAE 2,67 contra 2,79 da persistência) e **regressão linear em Santos** (3,51 contra 3,56);
+  - tudo no MLflow local (`data/mlflow`).
+- **Vazamento de informação** encontrado pela checagem de paridade entre serving e treino, e corrigido. A paridade agora é exata.
+- **Serving em produção desde 06/12, 03:39 UTC:**
+  - API `mlops-tcc-api-1` em `127.0.0.1:8000` no servidor;
+  - job de previsão no crontab, a cada hora no minuto 7, com cerca de 37 s por execução;
+  - memória do servidor entre 428 e 646 MB de 909 durante o job;
+  - primeira previsão: Rio 19,25 e Santos 25,1 navios para 15:00 UTC;
+  - o coletor não foi reiniciado (rodando desde 07/11, 0 reinícios).
+- **CI verde** no último push (execução 47603587688), com 46 testes.
 
 ## Em andamento: PE-3 (06/12 a 12/12)
 
 | Dia | Entrega |
 |---|---|
-| 06/12 | Cópia dos 30 dias ✅ · registro de G1 e P-22 a P-24 ✅ · alvo do Plano B · baselines com walk-forward |
-| 07/12 | Modelo, tracking e registro (MLflow local), escolha do campeão |
-| 08/12 | API em container e log de previsões no servidor (deploy com confirmação, sem reiniciar o coletor) |
+| 06/12 | ✅ Cópia dos 30 dias · registro de G1 e P-22 a P-25 · alvo do Plano B · baselines com walk-forward |
+| 07/12 | ✅ Modelos, tracking e registro (MLflow local), campeão por porto (P-26), feito em 06/12 |
+| 08/12 | ✅ API em container e log de previsões no servidor, no ar em 06/12 às 03:39 UTC |
 | 09/12 | Monitoramento com rótulo atrasado (12 h) e retreino campeão × desafiante |
 | 10/12 | Anomalias (z-score robusto) e replay com drift **sintético** |
 | 11/12 | Texto do TCC, slides e ensaio |
@@ -50,8 +62,10 @@
 ## Riscos abertos
 
 - **Prazo de 7 dias, com o texto do TCC começando do zero.**
-- **Recepção fraca no fundeio de Santos:** afeta também a contagem do Plano B, porque navios em silêncio por mais de 6 h deixam de ser contados. A regra de contagem é documentada e o efeito, medido.
-- **Servidor com 1 GB:** a API divide a memória com o coletor (o servidor usa 381 de 909 MB hoje).
+- **Recepção fraca no fundeio de Santos:** tratada na contagem pela P-25, que usa memória de 24 h. Um navio que sai para o mar sem ser visto pode ser contado por até 24 h.
+- **Ganho pequeno dos modelos sobre a persistência** (0,05 a 0,12 navio) e só 3 semanas de teste: o monitoramento precisa confirmar.
+- **Servidor com 1 GB:** chega a 646 MB durante o job horário. Se apertar, desligar o agendamento.
+- **Agendamento ainda não verificado** numa execução automática do cron. A próxima seria às 04:07 UTC de 06/12.
 - **Apenas 2 portos;** AISStream sem SLA; fim do plano gratuito da AWS em 06/05/2027.
 
 ## Como retomar
@@ -61,6 +75,18 @@ scripts/sync_data.sh && uv run python -m ingest.normalize && uv run python -m sc
 ```
 ```bash
 ssh mlops-tcc 'cd ~/mlops-tcc && docker compose ps && docker compose logs --tail 5'
+```
+```bash
+uv run python -m scripts.planb_train
+```
+```bash
+ssh -L 8000:localhost:8000 mlops-tcc
+```
+Com o túnel aberto, a documentação interativa da API fica em `http://localhost:8000/docs`.
+
+**Rollback do serving** (o coletor não é afetado):
+```bash
+ssh mlops-tcc 'cd ~/mlops-tcc && docker compose stop api && crontab -l | grep -v "profile jobs" | crontab -'
 ```
 
 ## Lista v2 (depois do TCC)
