@@ -326,3 +326,15 @@ O histórico inteiro (3 commits) foi varrido antes do primeiro push: nenhum vaza
 
 **Correção junto:** quando o campeão troca, a mesma hora pode ser prevista duas vezes. O monitoramento agora pontua só a primeira previsão de cada hora, que é a que um usuário veria.
 **Ressalva honesta.** O p95 vem de só 21 janelas: é uma calibração grosseira.
+
+## 2026-12-06 · P-28 · Aprovada · Deck v4: ajustes visuais, 3 slides novos e correções de consistência
+
+**Contexto.** Revisão do deck de 06/12 pelo Luiz. Os slides 4, 9, 15, 16 e 24 ainda descreviam a previsão da espera de cada navio (P10/P50/P90), anterior ao Plano B (P-22).
+**Decisão.**
+- **Visual:** jornada do navio com os passos 2 a 4 em vermelho suave ("objeto do estudo") e a definição de espera num box centralizado; cards do problema com ícone e cor próprios; palavras-chave destacadas em cor e sublinhado.
+- **Slides novos:** termos do porto em fotos reais (Wikimedia Commons, licenças livres, créditos no slide); case do Porto de Roterdã (Pronto, 2018), com a ressalva de que os 20% de redução média da espera são declarados pelo próprio porto; mosaico semanal dos polígonos congelados com 4 semanas de dados reais.
+- **Consistência:** jornada, problema, impacto, visão e G1 alinhados ao Plano B; "ATÉ 05/12" corrigido para 12/12; a pendência do G1 marcada como decidida pela P-22.
+
+**Evidência do mosaico** (navios de carga e tanque, 1 ponto por navio por hora, status AIS informado pela tripulação, com ruído): de 82% a 95% dos pontos "fundeado" caem no polígono de fundeio; nos cais, de 97% a 99% em Santos e de 75% a 84% no Rio. No Rio há atracações fora dos 8 trechos desenhados: revisar na v2, por proposta.
+**Alternativas descartadas.** Ilustrações em vez de fotos (menos fiéis); case sem fonte verificada.
+**Consequências.** Deck com 38 slides, salvo como "v4" em Downloads; a versão de 06/12 fica intacta. O dado bruto não sai do repositório: o mosaico mostra só agregados. Em seguida, também aprovado pelo Luiz: os slides 8 (glossário de dados: P10/P50/P90 trocado por MAE e MASE; rótulo e baseline da fila) e 12 (justificativa: o rótulo é a fila, que chega 12 h depois) foram alinhados ao Plano B.

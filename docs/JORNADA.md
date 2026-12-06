@@ -276,6 +276,15 @@ Diário cronológico da construção do projeto, feito para **estudo** e para a 
 4. **Vazamento pego antes do deploy.** **[BANCA]** A checagem de paridade entre as variáveis do treino e as do job de produção revelou que o treino datava chegadas antes de elas serem conhecidas. Corrigido com testes. Os campeões continuaram vencendo, e o modelo que mais "ganhava" com o vazamento, a árvore de decisão, caiu.
 5. **Deploy com confirmação.** A API (39 MB) e o job horário (cerca de 37 s, pico de 646 MB no servidor) estão em imagem separada. O coletor não foi tocado: segue sem reinícios desde 07/11.
 
+### Revisão do deck para a banca (06/12, P-28)
+
+- O Luiz revisou o deck e pediu ajustes visuais, fotos reais dos termos do porto, um case de sucesso e um mosaico dos polígonos.
+- **Inconsistência encontrada na revisão:** sete slides ainda descreviam a previsão da espera por navio (P10/P50/P90), anterior ao Plano B. Foram todos alinhados à fila em 12 h.
+- **Case real:** o Porto de Roterdã lançou o Pronto em 2018 e declarou redução média de 20% na espera, com base num teste de 2017 com a Shell. O número é do próprio porto, sem auditoria independente, e o slide diz isso.
+- **Mosaico de validação:** os polígonos congelados em 08/11, com 1,7 dia de dados, foram conferidos contra 4 semanas. De 82% a 95% dos pontos fundeados caem no polígono de fundeio. No Rio, só 75% a 84% dos atracados caem nos cais desenhados: há atracações fora dos 8 trechos.
+
+**Lição [BANCA]:** um artefato congelado precisa ser reverificado com o dado novo. O polígono de fundeio, que define o alvo, se manteve; os cais do Rio, fora do alvo, mostraram uma lacuna, registrada e não escondida.
+
 ---
 
 ## Material para a banca
@@ -287,3 +296,5 @@ Diário cronológico da construção do projeto, feito para **estudo** e para a 
 - O processo de decisão rastreável: propostas e ADRs, com aprovação explícita.
 - Segurança como gate: varredura de segredos no commit e no CI, e uma fonte de dados sem termos de uso tratada com postura conservadora.
 - O CI que falhou "em silêncio" (varredura parcial de 0 bytes) como exemplo de verificar a evidência e não só o status.
+- O mosaico semanal dos polígonos como validação do rótulo com dado novo (P-28).
+- O case do Porto de Roterdã como prova de valor do problema, com a ressalva de que o ganho é declarado pelo próprio porto.

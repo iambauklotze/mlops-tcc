@@ -2,7 +2,7 @@
 
 > Arquivo vivo: atualizado ao fim de cada sessão. Histórico completo em [JORNADA.md](JORNADA.md); decisões em [DECISOES.md](DECISOES.md).
 
-**Última atualização:** 06/12/2026, 04:40 UTC (dias 1 a 5 do PE-3 concluídos; serving, monitoramento e anomalias no ar)
+**Última atualização:** 06/12/2026, tarde (dias 1 a 5 do PE-3 concluídos; serving, monitoramento e anomalias no ar; deck v4 da apresentação pronto, P-28)
 **Fase atual:** **PE-3, reta final**, na branch `feat/phase3-plan-b`. O alvo principal é o Plano B (P-22): navios fundeados em t+12 h, por porto. A previsão já roda em produção a cada hora.
 **Prazo:** entrega em **12/12/2026**. A organização adiou a data, que antes era 05/12.
 
@@ -48,6 +48,12 @@
   - em anomalias **sintéticas** injetadas, o z-score detectou ~77% dos eventos contra ~40% do Isolation Forest;
   - pico de memória do servidor de 655 MB durante o job.
 - **CI verde** no último push (execução 47605308495), com 54 testes.
+- **Deck v4 da apresentação (P-28), 38 slides**, em Downloads como "TCC – Projeto e sistema (06-12-2026, v4)" (HTML e PDF):
+  - jornada do navio com o objeto do estudo destacado, cards do problema com ícone e cor, palavras-chave destacadas;
+  - 3 slides novos: termos do porto em fotos reais (Wikimedia Commons, licenças livres), case do Porto de Roterdã e mosaico semanal dos polígonos;
+  - slides 4, 8, 10, 12, 17, 18 e 27 alinhados ao Plano B (sem P10/P50/P90, entrega em 12/12, G1 decidido pela P-22);
+  - mosaico com 4 semanas de dados reais: 82% a 95% dos pontos fundeados caem no polígono de fundeio; nos cais, 97% a 99% em Santos e 75% a 84% no Rio.
+  - O gerador (`deck4.py`) fica fora do repositório, no scratchpad da sessão.
 
 ## Em andamento: PE-3 (06/12 a 12/12)
 
@@ -58,7 +64,7 @@
 | 08/12 | ✅ API em container e log de previsões no servidor, no ar em 06/12 às 03:39 UTC |
 | 09/12 | ✅ Monitoramento com rótulo atrasado e retreino campeão × desafiante; limiar calibrado e métricas extras (P-27). No ar em 06/12 às 04:11 UTC |
 | 10/12 | ✅ Anomalias (z-score robusto), no ar em 06/12 · ⏳ replay com drift **sintético** (opcional) |
-| 11/12 | Texto do TCC, slides e ensaio |
+| 11/12 | Texto do TCC e ensaio · ✅ slides: deck v4 pronto em 06/12 (P-28) |
 | 12/12 | Folga e entrega |
 
 **Ordem de corte se atrasar:** primeiro o replay com drift, depois as anomalias. O núcleo não se corta.
@@ -80,7 +86,7 @@
 - **Ganho pequeno dos modelos sobre a persistência** (0,05 a 0,12 navio) e só 3 semanas de teste: o monitoramento precisa confirmar.
 - **Servidor com 1 GB:** chega a 646 MB durante o job horário. Se apertar, desligar o agendamento.
 - **Cerca de 1 alarme falso de anomalia por dia** nas injeções sintéticas: alto para um agente marítimo. Ajustar o limiar exige proposta.
-- **README desatualizado** (ainda descreve a Fase 0).
+- **Cais do Rio incompletos:** só 75% a 84% dos pontos atracados caem nos 8 trechos desenhados (mosaico da P-28). Não afeta o alvo do Plano B, que usa o fundeio; revisar na v2, por proposta.
 - **Apenas 2 portos;** AISStream sem SLA; fim do plano gratuito da AWS em 06/05/2027.
 
 ## Como retomar
