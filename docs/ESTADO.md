@@ -2,7 +2,7 @@
 
 > Arquivo vivo: atualizado ao fim de cada sessão. Histórico completo em [JORNADA.md](JORNADA.md); decisões em [DECISOES.md](DECISOES.md).
 
-**Última atualização:** 06/12/2026, 04:15 UTC (dias 1 a 4 do PE-3 concluídos; serving e monitoramento no ar)
+**Última atualização:** 06/12/2026, 04:40 UTC (dias 1 a 5 do PE-3 concluídos; serving, monitoramento e anomalias no ar)
 **Fase atual:** **PE-3, reta final**, na branch `feat/phase3-plan-b`. O alvo principal é o Plano B (P-22): navios fundeados em t+12 h, por porto. A previsão já roda em produção a cada hora.
 **Prazo:** entrega em **12/12/2026**. A organização adiou a data, que antes era 05/12.
 
@@ -42,6 +42,11 @@
   - os primeiros rótulos atrasados chegam às 15:00 UTC de 06/12;
   - memória do servidor no máximo em 605 MB durante o job.
 - **Retreino campeão × desafiante** em `scripts/retrain.sh`, que roda no notebook.
+- **Anomalias de fluxo em produção desde 06/12, 04:36 UTC:**
+  - z-score robusto, com Isolation Forest como comparação;
+  - endpoint `/anomalies` e seção no relatório;
+  - em anomalias **sintéticas** injetadas, o z-score detectou ~77% dos eventos contra ~40% do Isolation Forest;
+  - pico de memória do servidor de 655 MB durante o job.
 - **CI verde** no último push (execução 47605308495), com 54 testes.
 
 ## Em andamento: PE-3 (06/12 a 12/12)
@@ -52,7 +57,7 @@
 | 07/12 | ✅ Modelos, tracking e registro (MLflow local), campeão por porto (P-26), feito em 06/12 |
 | 08/12 | ✅ API em container e log de previsões no servidor, no ar em 06/12 às 03:39 UTC |
 | 09/12 | ✅ Monitoramento com rótulo atrasado e retreino campeão × desafiante; limiar calibrado e métricas extras (P-27). No ar em 06/12 às 04:11 UTC |
-| 10/12 | Anomalias (z-score robusto) e replay com drift **sintético** |
+| 10/12 | ✅ Anomalias (z-score robusto), no ar em 06/12 · ⏳ replay com drift **sintético** (opcional) |
 | 11/12 | Texto do TCC, slides e ensaio |
 | 12/12 | Folga e entrega |
 
@@ -74,7 +79,7 @@
 - **Recepção fraca no fundeio de Santos:** tratada na contagem pela P-25, que usa memória de 24 h. Um navio que sai para o mar sem ser visto pode ser contado por até 24 h.
 - **Ganho pequeno dos modelos sobre a persistência** (0,05 a 0,12 navio) e só 3 semanas de teste: o monitoramento precisa confirmar.
 - **Servidor com 1 GB:** chega a 646 MB durante o job horário. Se apertar, desligar o agendamento.
-- **Previsões duplicadas na troca de campeão:** ao trocar a versão, a mesma hora pode ser prevista duas vezes. O monitoramento ainda não descarta a versão antiga; correção pequena prevista.
+- **Cerca de 1 alarme falso de anomalia por dia** nas injeções sintéticas: alto para um agente marítimo. Ajustar o limiar exige proposta.
 - **README desatualizado** (ainda descreve a Fase 0).
 - **Apenas 2 portos;** AISStream sem SLA; fim do plano gratuito da AWS em 06/05/2027.
 
