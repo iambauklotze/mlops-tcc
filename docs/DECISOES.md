@@ -274,3 +274,32 @@ O histórico inteiro (3 commits) foi varrido antes do primeiro push: nenhum vaza
 - **Acesso:** só pelo próprio servidor (`127.0.0.1:8000`), via túnel SSH. O firewall continua só com a porta 22.
 
 **Alternativa descartada.** Inferência a cada requisição: reconstruir as variáveis custa cerca de 30 s e 430 MB, o que não cabe numa API em 1 GB. Previsão em lote é o padrão adequado para um horizonte de 12 h.
+
+## 2026-12-06 · PE-3 dia 4 · Monitoramento com rótulo atrasado e retreino campeão × desafiante
+
+**Decisão.**
+- O job horário calcula as 4 camadas da P-18: qualidade do dado, drift das entradas, drift da previsão e desempenho real.
+- O desempenho real junta cada previsão ao rótulo que chega 12 h depois e compara o campeão com os dois baselines nas mesmas horas.
+- A saída fica em `data/monitoring` e nos endpoints `/monitoring` e `/monitoring/report`.
+- Gatilhos de retreino:
+  - campeão pior que o melhor baseline em 72 h (com pelo menos 24 rótulos);
+  - drift acima do limiar calibrado;
+  - modelo com mais de 7 dias.
+- O retreino (`scripts/retrain.sh`) roda no notebook, onde fica o MLflow. Um **método novo** só substitui o servido se vencer a semana de teste mais recente, que o treino dele não viu. Manter o mesmo método é só uma atualização com mais dados.
+
+**Limitação declarada.** O gatilho é automático, mas o retreino é disparado no notebook (o servidor de 1 GB não comporta o MLflow).
+
+## 2026-12-06 · P-27 · Aprovada · Limiar de drift calibrado e métricas além do MAE
+
+**Contexto.** Com o limiar clássico de PSI 0,25, o monitoramento acusava drift em quase tudo (PSI de 1 a 5). Medindo janelas de 48 h dentro do próprio treino, onde por construção não há drift, o PSI natural tem mediana de 1,4 a 4,5 e p95 de até 5,9. O 0,25 vem de amostras independentes; numa série horária, horas vizinhas são quase iguais.
+**Decisão.**
+1. **Drift:** o alerta dispara quando o PSI passa do **p95 das janelas sem drift do treino**, calculado por porto e variável no treino e salvo em `reference.json`. Janela de 48 h para as entradas e de 7 dias para a previsão.
+2. **Métricas:** além do MAE, treino, MLflow e monitoramento reportam MASE (MAE dividido pelo MAE da persistência), RMSE, viés e % de erros acima de 5 navios. **O MAE continua sendo o critério de escolha** (P-22). O MASE é o número principal da apresentação.
+
+**Evidência.**
+- Campeões em walk-forward: Rio MASE 0,96 (random forest) e Santos MASE 0,99 (regressão linear).
+- Em Santos, o campeão tem MAE menor, mas mais erros acima de 5 navios do que a persistência (27,4% contra 23,1%). É um trade-off declarado.
+- **Primeiro alerta real:** só `arrivals_24h` passou do limiar calibrado nos dois portos (Rio 4,19 contra 2,57; Santos 5,24 contra 3,28). Foi conferido nos dados: as chegadas no Rio subiram ao máximo do período (11,8 por dia em 04/12, média de 7,7), e em Santos caíram ao mínimo (1,9 em 05/12, média de 6,8).
+
+**Alternativas descartadas.** Manter 0,25 (alarme permanente); teste KS (também sensível à autocorrelação); escolher o campeão por RMSE (mudaria um critério já definido).
+**Ressalva honesta.** O p95 vem de só 21 janelas: é uma calibração grosseira.

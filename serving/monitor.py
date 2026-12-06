@@ -25,15 +25,32 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import numpy as np
 import polars as pl
 
-from ml.planb import DRIFT_FEATURES
+from ml.planb import DRIFT_FEATURES, INPUT_WINDOW_H, PRED_WINDOW_H, error_metrics, psi
 
-PSI_WARN, PSI_ALERT = 0.10, 0.25
-PSI_NOTE = "PSI: até 0,10 ok · 0,10–0,25 atenção · acima de 0,25 alerta."
+# P-27: the alert threshold is calibrated per port and feature (p95 of the PSI that
+# windows with no drift reach inside the training data). The fixed 0.25 rule of thumb
+# is only a fallback when a reference has no calibration.
+PSI_FALLBACK = 0.25
+PSI_NOTE = (
+    "PSI: alerta quando passa do p95 que janelas sem drift atingem no próprio treino "
+    "(limiar calibrado, P-27); o 0,25 clássico não serve para séries horárias."
+)
 MIN_LABELS = 24
 MAX_MODEL_AGE = timedelta(days=7)
+PERF_HEADERS = [
+    "porto",
+    "janela",
+    "n",
+    "MAE campeão",
+    "MAE persistência",
+    "MAE sazonal",
+    "MASE",
+    "RMSE",
+    "viés",
+    "% erros > 5",
+]
 CSS = "\n".join(
     [
         ":root{--ink:#1b1f23;--muted:#5b6470;--line:#e3e1da;--card:#f6f5f1;"
@@ -54,22 +71,20 @@ CSS = "\n".join(
 )
 
 
-def psi(edges: list[float], expected: list[float], actual: np.ndarray, eps: float = 1e-4) -> float:
-    """Population Stability Index of `actual` against reference bins."""
-    actual = np.asarray(actual, dtype=float)
-    actual = actual[~np.isnan(actual)]
-    if actual.size == 0:
-        return float("nan")
-    counts = np.bincount(np.searchsorted(edges, actual, side="right"), minlength=len(edges) + 1)
-    a = np.clip(counts / counts.sum(), eps, None)
-    e = np.clip(np.asarray(expected, dtype=float), eps, None)
-    return float(np.sum((a - e) * np.log(a / e)))
-
-
-def _level(v: float) -> str:
+def _level(v: float, threshold: float | None) -> str:
     if v != v:  # nan
         return "sem dados"
-    return "alerta" if v > PSI_ALERT else "atenção" if v > PSI_WARN else "ok"
+    return "alerta" if v > (threshold or PSI_FALLBACK) else "ok"
+
+
+def _drift_entry(v: float, ref: dict, n: int) -> dict:
+    thr = ref.get("psi_p95")
+    return {
+        "psi": round(v, 3),
+        "threshold": thr if thr is not None else PSI_FALLBACK,
+        "level": _level(v, thr),
+        "n": n,
+    }
 
 
 def read_log(path: Path) -> pl.DataFrame:
@@ -111,16 +126,17 @@ def performance(log: pl.DataFrame, counts: pl.DataFrame, now: datetime) -> dict:
             if w.is_empty():
                 out[port][f"{hours}h"] = {"n": 0}
                 continue
+            champ = error_metrics(w["actual"], w["yhat"], w["anchored_now"])
             out[port][f"{hours}h"] = {
                 "n": w.height,
-                **{
-                    f"mae_{name}": round(float((w[col] - w["actual"]).abs().mean()), 3)
-                    for name, col in (
-                        ("champion", "yhat"),
-                        ("persistence", "anchored_now"),
-                        ("seasonal", "seasonal"),
-                    )
-                },
+                "mae_champion": champ["mae"],
+                "mae_persistence": round(float((w["anchored_now"] - w["actual"]).abs().mean()), 3),
+                "mae_seasonal": round(float((w["seasonal"] - w["actual"]).abs().mean()), 3),
+                # P-27 metrics of the champion (MAE remains the decision metric)
+                "mase": champ["mase"],
+                "rmse": champ["rmse"],
+                "bias": champ["bias"],
+                "big_error_pct": champ["big_error_pct"],
             }
     out["_matured_total"] = m.height
     out["_pending_total"] = log.filter(pl.col("target_time") > now).height
@@ -128,14 +144,14 @@ def performance(log: pl.DataFrame, counts: pl.DataFrame, now: datetime) -> dict:
 
 
 def input_drift(ds: pl.DataFrame, reference: dict, now: datetime) -> dict:
-    recent = ds.filter(pl.col("t") > now - timedelta(hours=48))
+    recent = ds.filter(pl.col("t") > now - timedelta(hours=INPUT_WINDOW_H))
     out: dict = {}
     for port, feats in reference.items():
         g = recent.filter(pl.col("port") == port)
         out[port] = {}
         for f in DRIFT_FEATURES:
             v = psi(feats[f]["edges"], feats[f]["fractions"], g[f].cast(pl.Float64).to_numpy())
-            out[port][f] = {"psi": round(v, 3), "level": _level(v), "n": g.height}
+            out[port][f] = _drift_entry(v, feats[f], g.height)
     return out
 
 
@@ -143,7 +159,9 @@ def prediction_drift(log: pl.DataFrame, reference: dict, now: datetime) -> dict:
     out: dict = {}
     for port, feats in reference.items():
         y = (
-            log.filter((pl.col("port") == port) & (pl.col("t") > now - timedelta(days=7)))["yhat"]
+            log.filter(
+                (pl.col("port") == port) & (pl.col("t") > now - timedelta(hours=PRED_WINDOW_H))
+            )["yhat"]
             if not log.is_empty()
             else pl.Series([], dtype=pl.Float64)
         )
@@ -152,7 +170,7 @@ def prediction_drift(log: pl.DataFrame, reference: dict, now: datetime) -> dict:
             continue
         ref = feats["target"]
         v = psi(ref["edges"], ref["fractions"], y.to_numpy())
-        out[port] = {"psi": round(v, 3), "level": _level(v), "n": y.len()}
+        out[port] = _drift_entry(v, ref, y.len())
     return out
 
 
@@ -206,7 +224,9 @@ def triggers(perf: dict, drift: dict, trained_until: str, now: datetime) -> list
     for port, feats in drift.items():
         for f, d in feats.items():
             if d["level"] == "alerta":
-                reasons.append(f"{port}: PSI de {f} = {d['psi']:.2f} (> {PSI_ALERT})")
+                reasons.append(
+                    f"{port}: PSI de {f} = {d['psi']:.2f} (limiar calibrado {d['threshold']:.2f})"
+                )
     age = now - datetime.fromisoformat(trained_until)
     if age > MAX_MODEL_AGE:
         reasons.append(f"modelo treinado há {age.days} dias (retreino semanal)")
@@ -236,6 +256,7 @@ def build_report(
             "version": meta["version"],
             "trained_until": meta["trained_until"],
             "walk_forward_mae": meta.get("walk_forward_mae", {}),
+            "walk_forward_metrics": meta.get("walk_forward_metrics", {}),
         },
         "data_quality": data_quality(ops_dir, pos, now),
         "input_drift": drift,
@@ -271,10 +292,14 @@ def render_html(r: dict) -> str:
                     s.get("mae_champion", "—"),
                     s.get("mae_persistence", "—"),
                     s.get("mae_seasonal", "—"),
+                    s.get("mase", "—"),
+                    s.get("rmse", "—"),
+                    s.get("bias", "—"),
+                    s.get("big_error_pct", "—"),
                 ]
             )
     drift_rows = [
-        [port, f, d["psi"], d["level"]]
+        [port, f, d["psi"], d.get("threshold", "—"), d["level"]]
         for port, fs in r["input_drift"].items()
         for f, d in fs.items()
     ]
@@ -302,9 +327,9 @@ def render_html(r: dict) -> str:
 <p class="sub">{e(sub)}</p>
 <div class="card"><strong>{e(status)}</strong><ul>{reasons}</ul></div>
 <h2>4 · Desempenho real (rótulo atrasado)</h2><p class="sub">{e(perf_note)}</p>
-{table(["porto", "janela", "n", "MAE campeão", "MAE persistência", "MAE sazonal"], perf_rows)}
+{table(PERF_HEADERS, perf_rows)}
 <h2>2 · Drift das entradas (PSI, últimas 48 h)</h2>
-{table(["porto", "variável", "PSI", "nível"], drift_rows)}
+{table(["porto", "variável", "PSI", "limiar calibrado", "nível"], drift_rows)}
 <h2>3 · Drift da previsão (PSI, últimos 7 dias)</h2>
 {table(["porto", "PSI", "nível", "n"], pd_rows)}
 <h2>1 · Qualidade do dado (24 h)</h2>

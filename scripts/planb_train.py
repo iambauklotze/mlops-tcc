@@ -30,6 +30,7 @@ from ml.planb import (
     LABELS,
     MODELS,
     ChampionMeta,
+    error_metrics,
     fit,
     load_champion,
     mae,
@@ -42,12 +43,26 @@ from scripts.planb_eval import build, folds
 EXPERIMENT = "planb-queue"
 
 
-def walk_forward(df: pl.DataFrame, first_test: datetime) -> pl.DataFrame:
-    rows = []
+def walk_forward(df: pl.DataFrame, first_test: datetime) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """MAE per fold/port/kind, plus every out-of-sample prediction (for P-27 metrics)."""
+    rows, preds = [], []
     for name, train, test in folds(df, first_test):
         models = {k: fit(k, train) for k in MODELS}
+        naive = predict("persistence", test)
         for kind in KINDS:
             yhat = predict(kind, test, models.get(kind))
+            preds.append(
+                pl.DataFrame(
+                    {
+                        "fold": name,
+                        "port": test["port"],
+                        "kind": kind,
+                        "y": test["target"].cast(pl.Float64),
+                        "yhat": yhat,
+                        "naive": naive,
+                    }
+                )
+            )
             for port in sorted(test["port"].unique().to_list()):
                 m = (test["port"] == port).to_numpy()
                 rows.append(
@@ -60,7 +75,15 @@ def walk_forward(df: pl.DataFrame, first_test: datetime) -> pl.DataFrame:
                         "train_rows": train.height,
                     }
                 )
-    return pl.DataFrame(rows)
+    return pl.DataFrame(rows), pl.concat(preds)
+
+
+def metrics_by_kind(preds: pl.DataFrame) -> dict[str, dict[str, dict[str, float]]]:
+    """Pooled out-of-sample P-27 metrics per port and predictor."""
+    out: dict = {}
+    for (port, kind), g in preds.group_by(["port", "kind"], maintain_order=True):
+        out.setdefault(port, {})[kind] = error_metrics(g["y"], g["yhat"], g["naive"])
+    return out
 
 
 def pooled(res: pl.DataFrame) -> dict[str, dict[str, float]]:
@@ -135,8 +158,9 @@ def main(argv: list[str] | None = None) -> int:
     params = QueueParams()
     df = build(args.data_dir, args.config, args.geofences, params)
     first = datetime.fromisoformat(args.first_test).replace(tzinfo=UTC)
-    res = walk_forward(df, first)
+    res, preds = walk_forward(df, first)
     scores = pooled(res)
+    full = metrics_by_kind(preds)
     proposed, reason = choose(scores)
     champ_dir = args.data_dir / "models" / "champion"
     current = load_champion(champ_dir)[0].kinds if (champ_dir / "meta.json").exists() else None
@@ -157,9 +181,11 @@ def main(argv: list[str] | None = None) -> int:
                 "first_test": args.first_test,
             }
         )
-        for port, s in scores.items():
-            for k, v in s.items():
-                mlflow.log_metric(f"wf_mae_{port}_{k}", v)
+        for port, by_kind in full.items():
+            for k, ms in by_kind.items():
+                for metric, v in ms.items():
+                    if metric != "n":
+                        mlflow.log_metric(f"wf_{metric}_{port}_{k}", v)
         mlflow.log_text(res.write_csv(), "walk_forward_by_fold.csv")
         mlflow.set_tags({f"champion_{p}": k for p, k in kinds.items()} | {"reason": reason})
 
@@ -186,6 +212,7 @@ def main(argv: list[str] | None = None) -> int:
             version=version,
             trained_until=str(df["target_time"].max()),
             walk_forward_mae=scores,
+            walk_forward_metrics=full,
             mlflow_run_id=run.info.run_id,
             reason=reason,
         )
@@ -193,14 +220,14 @@ def main(argv: list[str] | None = None) -> int:
         mlflow.log_dict(ref, "reference.json")
         save_champion(champ_dir, meta, final, extra={"reference.json": json.dumps(ref)})
 
-    table = (
-        res.group_by("port", "kind")
-        .agg(((pl.col("mae") * pl.col("n")).sum() / pl.col("n").sum()).round(2).alias("mae"))
-        .with_columns(pl.col("kind").replace(LABELS).alias("modelo"))
-        .pivot(on="port", index="modelo", values="mae")
-        .sort("rio")
-    )
-    with pl.Config(tbl_rows=20, float_precision=2):
+    table = pl.DataFrame(
+        [
+            {"porto": port, "modelo": LABELS[k], **{m: v for m, v in ms.items() if m != "n"}}
+            for port, by_kind in full.items()
+            for k, ms in by_kind.items()
+        ]
+    ).sort("porto", "mae")
+    with pl.Config(tbl_rows=20, float_precision=2, tbl_width_chars=140):
         print(table)
     print(f"champion: {kinds} - {reason}")
     return 0

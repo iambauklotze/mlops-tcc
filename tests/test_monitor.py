@@ -7,8 +7,9 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 import polars as pl
 
+from ml.planb import DRIFT_FEATURES, error_metrics, reference_distribution
 from scripts.planb_train import challenger_vs_champion
-from serving.monitor import performance, psi, render_html, triggers
+from serving.monitor import _drift_entry, performance, psi, render_html, triggers
 
 NOW = datetime(2026, 12, 8, 12, tzinfo=UTC)
 
@@ -59,9 +60,41 @@ def test_champion_worse_than_baseline_triggers_retraining() -> None:
 
 
 def test_old_model_and_drift_trigger_retraining() -> None:
-    drift = {"rio": {"anchored": {"psi": 0.4, "level": "alerta", "n": 48}}}
+    drift = {"rio": {"anchored": {"psi": 4.4, "threshold": 4.0, "level": "alerta", "n": 48}}}
     reasons = triggers({}, drift, str(NOW - timedelta(days=9)), NOW)
     assert len(reasons) == 2
+
+
+def test_drift_threshold_is_calibrated_on_windows_without_drift() -> None:
+    """P-27: autocorrelated hourly windows reach a high PSI with no drift at all."""
+    rng = np.random.default_rng(1)
+    t0 = datetime(2026, 11, 1, tzinfo=UTC)
+    n = 24 * 21
+    # slow random walk: realistic queue level that wanders over days
+    level = 20 + np.cumsum(rng.normal(0, 0.4, n))
+    df = pl.DataFrame(
+        {
+            "t": [t0 + timedelta(hours=h) for h in range(n)],
+            "port": ["rio"] * n,
+            **{f: level.round() for f in DRIFT_FEATURES},
+            "target": level.round(),
+        }
+    )
+    ref = reference_distribution(df)["rio"]["anchored"]
+    assert ref["psi_p95"] is not None and ref["psi_p95"] > 0.25  # 0.25 would always alarm
+    entry = _drift_entry(ref["psi_p95"] * 0.5, ref, 48)
+    assert entry["level"] == "ok"
+    assert _drift_entry(ref["psi_p95"] * 2, ref, 48)["level"] == "alerta"
+
+
+def test_error_metrics_relative_to_persistence() -> None:
+    y = np.array([10.0, 12.0, 14.0, 20.0])
+    naive = np.array([11.0, 11.0, 15.0, 13.0])  # MAE 2.5, one big miss
+    model = np.array([10.5, 12.5, 13.5, 18.0])  # MAE 0.875
+    m = error_metrics(y, model, naive)
+    assert m["mae"] == 0.875 and m["mase"] == 0.35
+    assert m["big_error_pct"] == 0.0
+    assert error_metrics(y, naive, naive)["big_error_pct"] == 25.0
 
 
 def test_report_renders_without_labels_yet() -> None:
