@@ -246,6 +246,30 @@ Diário cronológico da construção do projeto, feito para **estudo** e para a 
 
 ---
 
+## Sessão 4 · 14/11/2026 · Gate G1 e apresentação aos orientadores
+
+- **G1 oficial com 7,7 dias:**
+  - Santos teve 2 esperas completas úteis e o Rio, 28.
+  - As projeções para 28/11 foram 5 e 76.
+  - A recepção fraca no fundeio de Santos se confirmou: 80 de 97 episódios tiveram silêncio acima de 6 h.
+  - Pela regra definida antes, o resultado aciona o Plano B.
+- **Apresentação aos orientadores (16h):** ganhou uma introdução ao setor portuário, um glossário, números do setor com fonte e o diagrama de arquitetura.
+- **Repositório tornado público** pelo Luiz, para o Aliclei acessar.
+
+**Lição [BANCA]:** o gate funcionou como planejado. Detectou um problema real de dado na semana 2, e não na véspera da entrega, e acionou um plano alternativo já definido.
+
+## Sessão 5 · 06/12/2026 · Diagnóstico e início da reta final (PE-3)
+
+- **Hiato de 14/11 a 05/12:** não houve trabalho no código. A entrega foi adiada pela organização para 12/12.
+- **O coletor não parou:**
+  - 4 semanas `healthy` e 30 dias de dados (141 MB);
+  - 47 reconexões, a maior com 100 s de lacuna.
+- **Reprocessamento com 29,1 dias:** Santos tem 15 esperas úteis e o Rio, 122. O alvo principal passa a ser o Plano B (P-22), e a espera no Rio fica para trabalho futuro.
+
+**Lição [BANCA]:** coletar desde o primeiro dia, em servidor dedicado e sem depender de ninguém olhar, salvou o projeto. Quatro semanas sem atenção humana não custaram nenhum dia de dado.
+
+---
+
 ## Material para a banca
 
 - A narrativa "**dataset autoral nasce em 07/11/2026**", com a justificativa: a fonte não tem histórico, então a coleta foi priorizada.

@@ -167,3 +167,50 @@ O histórico inteiro (3 commits) foi varrido antes do primeiro push: nenhum vaza
 **Decisão.** A partir de 10/11, commits e PRs saem sem a linha de coautoria e sem linha de atribuição à IA (regra no `CLAUDE.md`). O histórico já publicado não é reescrito.
 **Alternativa descartada (por ora).** Opção B: reescrever o histórico e fazer `push --force`. Ela contraria a regra de nunca usar force push e mudaria todos os hashes. Pode ser reavaliada enquanto ninguém mais tiver clonado o repositório.
 **Consequências.** O ícone sai dos commits novos e da página inicial, mas continua nos 18 commits anteriores. O uso de IA continua registrado no `JORNADA.md`, e a declaração no texto do TCC segue as regras do MBA.
+
+## 2026-11-14 · Gate G1 · Executado · Santos abaixo do limiar: Plano B acionado
+
+**Contexto.** O G1 foi rodado em 14/11 com 7,7 dias de dados, usando os polígonos congelados e a regra da P-20.
+**Resultado.**
+- Esperas completas úteis: Santos 2 e Rio 28.
+- Projeção até 28/11: Santos 5 (limiar de 100) e Rio 76 (limiar de 50).
+- Causa: recepção fraca de AIS no fundeio de Santos, com 80 de 97 episódios tendo silêncio acima de 6 h.
+- Pela tabela da P-18, Santos abaixo de 100 aciona o Plano B.
+
+**Consequências.** A decisão formal do alvo foi registrada só em 06/12 (P-22). Reprocessado em 06/12 com 29,1 dias: Santos 15 e Rio 122 esperas úteis.
+
+## 2026-12-06 · PE-3 · Aprovado · Reta final até 12/12
+
+**Contexto.** A organização adiou a entrega de 05/12 para 12/12. Entre 14/11 e 05/12 não houve trabalho no código; o coletor seguiu no ar, com 30 dias de dados.
+**Decisão.** Branch `feat/phase3-plan-b`. O plano diário está em `ESTADO.md`: alvo e baselines, modelo e tracking, API, monitoramento e retreino, anomalias e replay, texto e entrega.
+**Consequências.** Se atrasar, sai primeiro o replay com drift, depois as anomalias. O deploy no servidor tem confirmação separada e não reinicia o coletor.
+
+## 2026-12-06 · P-22 · Aprovada · Plano B como alvo principal
+
+**Contexto.** O G1 acionou o Plano B pela regra da P-18.
+**Decisão.**
+- Alvo: número de navios de carga e tanque fundeados em t+12 h, por porto (Santos e Rio), com previsão emitida a cada hora.
+- Métrica: MAE em número de navios.
+- Baselines: persistência e sazonal.
+- Campeão: o modelo só entra se vencer os dois baselines no walk-forward.
+
+**Alternativa descartada.** Manter a previsão de espera só no Rio: 28 rótulos úteis no G1, pouco para validar com rigor em 7 dias.
+**Consequências.** A previsão de espera (P-18) vira trabalho futuro. Os mesmos polígonos e eventos servem aos dois alvos, e o rótulo continua atrasado (12 h).
+
+## 2026-12-06 · P-23 · Aprovada · Stack mínima de ML para o servidor de 1 GB
+
+**Decisão.**
+- Modelo: scikit-learn (gradient boosting).
+- Tracking e registro: MLflow local, em arquivo.
+- Serving: FastAPI em container.
+- Monitoramento: PSI e MAE próprios, com relatório em HTML.
+- Orquestração: timers do sistema.
+
+**Alternativas descartadas.** Airflow ou Prefect, Evidently e um servidor MLflow dedicado: exigem mais memória e mais tempo de configuração.
+**Consequências.** Cada peça é substituível. Reversível com `uv remove`.
+
+## 2026-12-06 · P-24 · Aprovada · Repositório público (emenda à P-17)
+
+**Contexto.** O Luiz tornou o repositório público em 14/11 para o Aliclei acessar.
+**Decisão.** O código fica público. O dado bruto continua fora do Git, e só código e agregados são publicados.
+**Consequências.** gitleaks em todo o histórico (20 commits): sem vazamentos. Para o Aliclei fazer commits, ainda é preciso adicioná-lo como colaborador. Reversível nas configurações do GitHub, pelo Luiz.
