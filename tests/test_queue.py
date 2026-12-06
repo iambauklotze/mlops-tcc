@@ -40,10 +40,14 @@ def at(hours: float) -> datetime:
 
 def test_last_signal_counts_until_max_age() -> None:
     z = zoned([{"mmsi": 1, "ts": at(0.2), "sog": 0.1, "zone": ANCHOR, "zone_port": "p"}])
-    c = hourly_counts(vessel_states(z, P), ["p"], at(1), at(8), P)
+    c = hourly_counts(vessel_states(z, P), ["p"], at(1), at(26), P)
     got = dict(zip(c["t"].to_list(), c[ANCHORED].to_list(), strict=True))
-    assert got[at(6)] == 1  # 5.8 h old: still counted
-    assert got[at(7)] == 0  # 6.8 h old: silent too long
+    assert got[at(24)] == 1  # 23.8 h old: still counted (P-25 memory)
+    assert got[at(25)] == 0  # 24.8 h old: silent too long
+
+
+def test_default_memory_is_24h() -> None:
+    assert P.max_age == timedelta(hours=24)
 
 
 def test_newer_state_replaces_older_one() -> None:

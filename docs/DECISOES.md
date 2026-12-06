@@ -214,3 +214,19 @@ O histórico inteiro (3 commits) foi varrido antes do primeiro push: nenhum vaza
 **Contexto.** O Luiz tornou o repositório público em 14/11 para o Aliclei acessar.
 **Decisão.** O código fica público. O dado bruto continua fora do Git, e só código e agregados são publicados.
 **Consequências.** gitleaks em todo o histórico (20 commits): sem vazamentos. Para o Aliclei fazer commits, ainda é preciso adicioná-lo como colaborador. Reversível nas configurações do GitHub, pelo Luiz.
+
+## 2026-12-06 · P-25 · Aprovada · Memória de 24 h na contagem do fundeio
+
+**Contexto.** Com memória de 6 h, a contagem de Santos caía de cerca de 22 para 6 navios todas as tardes. A causa é a recepção de AIS no fundeio, que cai de 25–30 para 5–10 mensagens por hora entre 10 e 17 UTC. É um ciclo da antena, não da fila.
+**Decisão.** Um navio conta como fundeado se o último sinal, de até **24 h** atrás, o coloca parado dentro do fundeio (`QueueParams.max_age`).
+**Evidência.** Média por hora em Santos: de 6,0 × 23,1 (com 6 h) para 26,9 × 29,3 (com 24 h). No Rio, de 20,0 para 20,3 navios, sem alteração relevante.
+**Alternativas descartadas.** 12 h (o ciclo continua: 14,8 × 26,5); 48 h (mais risco de contar navios que já saíram sem serem vistos).
+**Consequências.** A regra de qualidade do rótulo de espera (P-20, 6 h) não muda. Reversível em um parâmetro.
+
+## 2026-12-06 · Treino 1 · Resultado · O modelo não venceu os baselines
+
+**Resultado (walk-forward com 3 semanas, MAE em navios).**
+- Rio: persistência 2,79; sazonal 3,82; gradient boosting 4,05.
+- Santos: persistência 3,56; sazonal 3,67; gradient boosting 4,12.
+
+**Consequência.** Pela regra da P-22, o campeão servido é a **persistência**. O modelo foi registrado no MLflow como `planb-queue-gbm` v1, sem o alias de campeão.

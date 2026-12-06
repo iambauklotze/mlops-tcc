@@ -5,11 +5,16 @@ predicted at every hour t using only data available up to t.
 
 "Anchored at time t" (counting rule, documented for the banca):
 - take each vessel's LAST position at or before t, if it is at most `max_age` old
-  (6 h, the same gap limit as the label quality rule in P-18/P-20);
+  (24 h, decision P-25);
 - the vessel counts if that position is inside an anchorage polygon of the port
   with SOG < 0.5 kn ("berthed" likewise for berth polygons).
-A vessel silent for more than `max_age` stops being counted. This undercounts at
-anchorages with poor AIS reception (Santos), and the effect is reported.
+
+Why 24 h (P-25): AIS reception at the Santos anchorage drops every afternoon, and
+with a 6 h memory the count fell from ~22 to ~6 vessels daily (a reception cycle,
+not a queue cycle). An anchored vessel barely moves, and when it leaves to berth it
+reappears at the quay, where reception is good, so a longer memory removes the
+artefact; Rio (good reception) changes by less than 2%. Vessels that leave to sea
+unseen may still be counted for up to 24 h.
 """
 
 from __future__ import annotations
@@ -27,7 +32,7 @@ ANCHORED, BERTHED = "anchored", "berthed"
 @dataclass(frozen=True)
 class QueueParams:
     max_sog: float = 0.5
-    max_age: timedelta = timedelta(hours=6)
+    max_age: timedelta = timedelta(hours=24)  # P-25
     horizon_h: int = 12
     seasonal_days: int = 7
 
