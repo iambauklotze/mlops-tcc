@@ -97,14 +97,42 @@ class ChampionMeta:
     reason: str = ""
 
 
-def save_champion(dir_: Path, meta: ChampionMeta, models: dict[str, object]) -> None:
-    """Write meta.json and one joblib per model kind in use; keep one backup."""
+# Features watched for input drift (PSI) and the reference bins saved at training.
+DRIFT_FEATURES = ["anchored", "berthed", "arrivals_24h", "berthings_24h", "anchored_mean24"]
+
+
+def reference_distribution(df: pl.DataFrame, n_bins: int = 10) -> dict:
+    """Per port: decile edges and fractions of the training data (for PSI).
+
+    "target" is included as the reference for prediction drift.
+    """
+    ref: dict = {}
+    for (port,), g in df.group_by(["port"], maintain_order=True):
+        ref[port] = {}
+        for col in [*DRIFT_FEATURES, "target"]:
+            x = g[col].cast(pl.Float64).drop_nulls().to_numpy()
+            qs = np.unique(np.quantile(x, np.linspace(0, 1, n_bins + 1)[1:-1]))
+            counts = np.bincount(np.searchsorted(qs, x, side="right"), minlength=len(qs) + 1)
+            ref[port][col] = {"edges": qs.tolist(), "fractions": (counts / counts.sum()).tolist()}
+    return ref
+
+
+def save_champion(
+    dir_: Path,
+    meta: ChampionMeta,
+    models: dict[str, object],
+    extra: dict[str, str] | None = None,
+) -> None:
+    """Write meta.json, one joblib per model kind in use and extra text files.
+    The previous champion is kept as a single backup (`champion.old`)."""
     tmp = dir_.with_name(dir_.name + ".tmp")
     if tmp.exists():
         shutil.rmtree(tmp)
     tmp.mkdir(parents=True)
     for kind in set(meta.kinds.values()) & set(MODELS):
         joblib.dump(models[kind], tmp / f"{kind}.joblib")
+    for name, text in (extra or {}).items():
+        (tmp / name).write_text(text, encoding="utf-8")
     (tmp / "meta.json").write_text(json.dumps(asdict(meta), indent=2), encoding="utf-8")
     old = dir_.with_name(dir_.name + ".old")
     if dir_.exists():

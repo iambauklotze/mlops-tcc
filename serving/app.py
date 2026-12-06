@@ -9,6 +9,8 @@ Endpoints:
   GET /predictions/latest          queue predicted for t + 12 h, per port
   GET /predictions?port=rio&hours=24   recent prediction log
   GET /champion                    what is served and its walk-forward MAE
+  GET /monitoring                  drift, real MAE with delayed labels, retrain triggers
+  GET /monitoring/report           the same as a small HTML page
 
 Run: uvicorn serving.app:app --host 0.0.0.0 --port 8000
 """
@@ -22,6 +24,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "data"))
 STALE_AFTER = timedelta(minutes=90)  # an hourly job missing one run is tolerated
@@ -93,3 +96,17 @@ def history(
 @app.get("/champion")
 def champion() -> dict:
     return _read_json(DATA_DIR / "models" / "champion" / "meta.json")
+
+
+@app.get("/monitoring")
+def monitoring() -> dict:
+    """Latest monitoring report: data quality, drift, real MAE and retrain triggers."""
+    return _read_json(DATA_DIR / "monitoring" / "latest.json")
+
+
+@app.get("/monitoring/report", response_class=HTMLResponse)
+def monitoring_report() -> str:
+    path = DATA_DIR / "monitoring" / "report.html"
+    if not path.exists():
+        raise HTTPException(status_code=503, detail="report not available yet")
+    return path.read_text(encoding="utf-8")

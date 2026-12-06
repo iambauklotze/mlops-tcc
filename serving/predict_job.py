@@ -31,6 +31,7 @@ from features.queue import FEATURES, QueueParams, build_dataset, hourly_counts, 
 from features.treated import join_vessels
 from ingest.normalize import normalize_day
 from ml.planb import load_champion, predict
+from serving.monitor import build_report, render_html
 
 log = logging.getLogger("predict_job")
 WINDOW_DAYS = 9  # 7 seasonal days + 24 h signal memory (P-25) + margin
@@ -74,8 +75,12 @@ def features_at(
     boxes: dict[str, Any],
     fences_path: Path,
     params: QueueParams,
-) -> pl.DataFrame:
-    """Feature rows (one per port) for hour t, built like the training set."""
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """Feature rows (one per port) for hour t, built like the training set.
+
+    Also returns the hourly counts (the labels of past predictions) and the whole
+    feature set of the window (for drift), so monitoring reuses this work.
+    """
     cargo = join_vessels(pos, sta, cargo_tanker_only=True)
     zoned = classify_positions(cargo, load_geofences(fences_path))
     episodes = extract_episodes(zoned, boxes, data_end=t)
@@ -85,7 +90,7 @@ def features_at(
     rows = ds.filter(pl.col("t") == t)
     if rows.height != len(boxes):
         raise RuntimeError(f"expected one feature row per port at {t}, got {rows.height}")
-    return rows
+    return rows, counts, ds
 
 
 def already_logged(log_path: Path, t: datetime, version: int) -> set[str]:
@@ -113,7 +118,7 @@ def run(data_dir: Path, config: Path, fences: Path, at: datetime | None = None) 
 
     boxes = {k: v["bbox"] for k, v in yaml.safe_load(config.read_text())["ports"].items()}
     pos, sta = read_window(data_dir, t - timedelta(days=WINDOW_DAYS), t, boxes)
-    rows = features_at(pos, sta, t, boxes, fences, params)
+    rows, counts, ds = features_at(pos, sta, t, boxes, fences, params)
 
     records = []
     for r in rows.iter_rows(named=True):
@@ -142,6 +147,34 @@ def run(data_dir: Path, config: Path, fences: Path, at: datetime | None = None) 
     tmp.write_text(json.dumps(records, indent=2), encoding="utf-8")
     tmp.replace(out_dir / "latest.json")
     log.info("t=%s: %d new predictions (%s)", t, len(new), {r["port"]: r["yhat"] for r in records})
+
+    # Monitoring never blocks predictions: a failure is logged, not raised.
+    try:
+        report = build_report(
+            t, log_path, counts, ds, pos, data_dir / "ops", data_dir / "models" / "champion"
+        )
+        mon = data_dir / "monitoring"
+        mon.mkdir(parents=True, exist_ok=True)
+        for name, text in (
+            ("latest.json", json.dumps(report, indent=2, ensure_ascii=False)),
+            ("report.html", render_html(report)),
+        ):
+            (mon / f"{name}.tmp").write_text(text, encoding="utf-8")
+            (mon / f"{name}.tmp").replace(mon / name)
+        with (mon / "history.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(
+                json.dumps(
+                    {
+                        "t": t.isoformat(),
+                        "retrain_recommended": report["retrain_recommended"],
+                        "performance": report["performance"],
+                    }
+                )
+                + "\n"
+            )
+        log.info("monitoring: retrain_recommended=%s", report["retrain_recommended"])
+    except Exception:  # noqa: BLE001
+        log.exception("monitoring failed (predictions were written)")
     return records
 
 

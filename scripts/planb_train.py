@@ -14,6 +14,7 @@ Run: python -m scripts.planb_train [--data-dir data]
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import warnings
 from datetime import UTC, datetime
@@ -30,8 +31,10 @@ from ml.planb import (
     MODELS,
     ChampionMeta,
     fit,
+    load_champion,
     mae,
     predict,
+    reference_distribution,
     save_champion,
 )
 from scripts.planb_eval import build, folds
@@ -85,6 +88,34 @@ def choose(scores: dict[str, dict[str, float]]) -> tuple[dict[str, str], str]:
     return kinds, "; ".join(notes)
 
 
+def challenger_vs_champion(
+    proposed: dict[str, str], current: dict[str, str] | None, res: pl.DataFrame
+) -> tuple[dict[str, str], str]:
+    """Champion/challenger (P-18 section 9): a new METHOD replaces the served one only
+    if it has the lower MAE on the most recent test week (unseen by its training).
+    Keeping the same method is a plain refresh on more data."""
+    if not current:
+        return proposed, "no current champion"
+    latest = res.filter(pl.col("fold") == res["fold"].unique().sort()[-1])
+    out, notes = {}, []
+    for port, chall in proposed.items():
+        cur = current.get(port)
+        if cur is None or cur == chall:
+            out[port] = chall
+            notes.append(f"{port}: refresh {chall}")
+            continue
+        m = {
+            r["kind"]: r["mae"] for r in latest.filter(pl.col("port") == port).iter_rows(named=True)
+        }
+        if m[chall] < m[cur]:
+            out[port] = chall
+            notes.append(f"{port}: promote {chall} ({m[chall]:.2f}) over {cur} ({m[cur]:.2f})")
+        else:
+            out[port] = cur
+            notes.append(f"{port}: keep {cur} ({m[cur]:.2f}); challenger {chall} ({m[chall]:.2f})")
+    return out, "; ".join(notes)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--data-dir", type=Path, default=Path("data"))
@@ -106,7 +137,11 @@ def main(argv: list[str] | None = None) -> int:
     first = datetime.fromisoformat(args.first_test).replace(tzinfo=UTC)
     res = walk_forward(df, first)
     scores = pooled(res)
-    kinds, reason = choose(scores)
+    proposed, reason = choose(scores)
+    champ_dir = args.data_dir / "models" / "champion"
+    current = load_champion(champ_dir)[0].kinds if (champ_dir / "meta.json").exists() else None
+    kinds, cc_note = challenger_vs_champion(proposed, current, res)
+    reason = f"{reason} | champion/challenger: {cc_note}"
 
     with mlflow.start_run(run_name=f"train-{datetime.now(UTC):%Y%m%dT%H%MZ}") as run:
         mlflow.log_params(
@@ -154,7 +189,9 @@ def main(argv: list[str] | None = None) -> int:
             mlflow_run_id=run.info.run_id,
             reason=reason,
         )
-        save_champion(args.data_dir / "models" / "champion", meta, final)
+        ref = reference_distribution(df)
+        mlflow.log_dict(ref, "reference.json")
+        save_champion(champ_dir, meta, final, extra={"reference.json": json.dumps(ref)})
 
     table = (
         res.group_by("port", "kind")
