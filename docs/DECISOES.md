@@ -338,3 +338,30 @@ O histórico inteiro (3 commits) foi varrido antes do primeiro push: nenhum vaza
 **Evidência do mosaico** (navios de carga e tanque, 1 ponto por navio por hora, status AIS informado pela tripulação, com ruído): de 82% a 95% dos pontos "fundeado" caem no polígono de fundeio; nos cais, de 97% a 99% em Santos e de 75% a 84% no Rio. No Rio há atracações fora dos 8 trechos desenhados: revisar na v2, por proposta.
 **Alternativas descartadas.** Ilustrações em vez de fotos (menos fiéis); case sem fonte verificada.
 **Consequências.** Deck com 38 slides, salvo como "v4" em Downloads; a versão de 06/12 fica intacta. O dado bruto não sai do repositório: o mosaico mostra só agregados. Em seguida, também aprovado pelo Luiz: os slides 8 (glossário de dados: P10/P50/P90 trocado por MAE e MASE; rótulo e baseline da fila) e 12 (justificativa: o rótulo é a fila, que chega 12 h depois) foram alinhados ao Plano B.
+
+## 2026-12-06 · P-29 · Aprovada · Varredura de vulnerabilidades com Trivy
+
+**Contexto.** Pedido do professor. O projeto procurava segredos (gitleaks), mas não vulnerabilidades conhecidas (CVEs) nas imagens e dependências.
+**Decisão.**
+- Trivy 0.77.0 instalado no WSL em `~/.local/bin`, a partir da release oficial, com checksum SHA-256 conferido.
+- No CI, o job `docker-build` instala o mesmo binário fixado por checksum, em vez de uma action de terceiros, e roda `trivy fs` (dependências, segredos, Dockerfile) e `trivy image` (HIGH e CRITICAL) **só relatando** (`--exit-code 0`).
+
+**Evidência (06/12, rodada local):**
+- Imagem do Dockerfile atual (API e job): **0 críticas e 14 altas** únicas, todas em pacotes do sistema base (Debian 13 do `python:3.12-slim`): util-linux, sqlite, OpenSSL, ncurses, systemd, acl, perl, zstd. **3 têm correção publicada** (2 do OpenSSL, 1 do zstd). O pip do sistema base tem 5 médias e 1 baixa; o projeto usa uv.
+- `uv.lock`: 0 vulnerabilidades. Segredos: 0. Dockerfile: 1 achado baixo (sem `HEALTHCHECK`; o healthcheck do coletor está no compose).
+- Cópia local da imagem do coletor (de 4 semanas atrás): 15 altas, 4 corrigíveis. A imagem que roda no servidor **não foi varrida lá**.
+
+**Alternativas descartadas.** Grype e pip-audit (menor cobertura ou menos conhecidos); a `trivy-action` (uma tag movida mudaria o que roda no CI).
+**Consequências.** O job só relata. Passar a falhar em CRITICAL e atualizar os pacotes do sistema na imagem (para corrigir as 3 altas) exigem nova proposta. Reversível removendo os três passos do `ci.yml` e o binário de `~/.local/bin`.
+
+## 2026-12-06 · P-30 · Aprovada · Deck v5: componentes, vulnerabilidades, MLOps e trabalhos correlacionados
+
+**Contexto.** Pedidos do professor: separar os componentes da arquitetura, mostrar vulnerabilidades, contextualizar termos e apresentar trabalhos correlacionados.
+**Decisão.** Cinco slides novos sobre o deck v4 (P-28), no total de 43:
+- **Termos de MLOps** (slide 9): drift, PSI, walk-forward, persistência, campeão × desafiante, MLflow, paridade, z-score robusto.
+- **Trabalhos correlacionados** (slides 14 e 15): Martins et al. (2020, porto do Rio, indicadores de congestionamento com AIS), Kolley et al. (2022), Evmides et al. (2024), Choi e Yoon (2025), Sculley et al. (2015) e Kreuzberger et al. (2023). Metadados e resumos conferidos no OpenAlex; os textos completos não foram lidos (os sites bloquearam acesso automatizado).
+- **Visão de componentes** (slide 25): camada, componente, tecnologia, onde roda e saída, antes do diagrama de fluxo.
+- **Vulnerabilidades com Trivy** (slide 39): resultado da P-29 e superfície de ataque.
+
+**Alternativa descartada.** Trabalhos correlacionados só no texto do TCC.
+**Consequências.** A afirmação de lacuna ("nos trabalhos de AIS que lemos, a avaliação é offline") vale para os resumos lidos, não é revisão sistemática, e o slide diz isso. Salvo como "v5" em Downloads; a v4 fica intacta.

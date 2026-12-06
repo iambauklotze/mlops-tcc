@@ -2,7 +2,7 @@
 
 > Arquivo vivo: atualizado ao fim de cada sessão. Histórico completo em [JORNADA.md](JORNADA.md); decisões em [DECISOES.md](DECISOES.md).
 
-**Última atualização:** 06/12/2026, tarde (dias 1 a 5 do PE-3 concluídos; serving, monitoramento e anomalias no ar; deck v4 da apresentação pronto, P-28)
+**Última atualização:** 06/12/2026, tarde (dias 1 a 5 do PE-3 concluídos; serving, monitoramento e anomalias no ar; deck v5 da apresentação pronto, P-28 e P-30; Trivy no CI, P-29)
 **Fase atual:** **PE-3, reta final**, na branch `feat/phase3-plan-b`. O alvo principal é o Plano B (P-22): navios fundeados em t+12 h, por porto. A previsão já roda em produção a cada hora.
 **Prazo:** entrega em **12/12/2026**. A organização adiou a data, que antes era 05/12.
 
@@ -54,6 +54,8 @@
   - slides 4, 8, 10, 12, 17, 18 e 27 alinhados ao Plano B (sem P10/P50/P90, entrega em 12/12, G1 decidido pela P-22);
   - mosaico com 4 semanas de dados reais: 82% a 95% dos pontos fundeados caem no polígono de fundeio; nos cais, 97% a 99% em Santos e 75% a 84% no Rio.
   - O gerador (`deck4.py`) fica fora do repositório, no scratchpad da sessão.
+- **Deck v5 (P-30), 43 slides:** termos de MLOps, trabalhos correlacionados (2 slides, 6 trabalhos com DOI), visão de componentes e vulnerabilidades com Trivy. Salvo como "(06-12-2026, v5)" em Downloads.
+- **Trivy (P-29):** imagem atual com 0 críticas e 14 altas, todas no sistema base Debian, 3 com correção; `uv.lock` e segredos limpos. No CI, a cada push, só relatando. A imagem do coletor no servidor não foi varrida lá.
 
 ## Em andamento: PE-3 (06/12 a 12/12)
 
@@ -64,7 +66,7 @@
 | 08/12 | ✅ API em container e log de previsões no servidor, no ar em 06/12 às 03:39 UTC |
 | 09/12 | ✅ Monitoramento com rótulo atrasado e retreino campeão × desafiante; limiar calibrado e métricas extras (P-27). No ar em 06/12 às 04:11 UTC |
 | 10/12 | ✅ Anomalias (z-score robusto), no ar em 06/12 · ⏳ replay com drift **sintético** (opcional) |
-| 11/12 | Texto do TCC e ensaio · ✅ slides: deck v4 pronto em 06/12 (P-28) |
+| 11/12 | Texto do TCC e ensaio · ✅ slides: deck v5 pronto em 06/12 (P-28, P-30) |
 | 12/12 | Folga e entrega |
 
 **Ordem de corte se atrasar:** primeiro o replay com drift, depois as anomalias. O núcleo não se corta.
@@ -86,6 +88,7 @@
 - **Ganho pequeno dos modelos sobre a persistência** (0,05 a 0,12 navio) e só 3 semanas de teste: o monitoramento precisa confirmar.
 - **Servidor com 1 GB:** chega a 646 MB durante o job horário. Se apertar, desligar o agendamento.
 - **Cerca de 1 alarme falso de anomalia por dia** nas injeções sintéticas: alto para um agente marítimo. Ajustar o limiar exige proposta.
+- **14 vulnerabilidades altas no sistema base das imagens** (P-29), 3 com correção. A maioria exige acesso local e a API não fica exposta, mas corrigir (atualizar os pacotes do sistema na imagem) e fazer o CI falhar em CRITICAL exigem proposta.
 - **Cais do Rio incompletos:** só 75% a 84% dos pontos atracados caem nos 8 trechos desenhados (mosaico da P-28). Não afeta o alvo do Plano B, que usa o fundeio; revisar na v2, por proposta.
 - **Apenas 2 portos;** AISStream sem SLA; fim do plano gratuito da AWS em 06/05/2027.
 

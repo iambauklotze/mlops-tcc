@@ -285,6 +285,14 @@ Diário cronológico da construção do projeto, feito para **estudo** e para a 
 
 **Lição [BANCA]:** um artefato congelado precisa ser reverificado com o dado novo. O polígono de fundeio, que define o alvo, se manteve; os cais do Rio, fora do alvo, mostraram uma lacuna, registrada e não escondida.
 
+### Pedidos do professor: componentes, vulnerabilidades, termos e trabalhos correlacionados (06/12, P-29 e P-30)
+
+- **Trivy** instalado a partir da release oficial, com checksum conferido. Na imagem atual: 0 críticas e 14 altas, todas no sistema base Debian; as nossas dependências Python (`uv.lock`) estão limpas. No CI, o binário é fixado por checksum em vez de uma action de terceiros.
+- **Trabalhos correlacionados:** os sites dos artigos bloquearam acesso automatizado; metadados e resumos vieram do OpenAlex. O mais próximo é Martins et al. (2020), no mesmo porto do Rio e com AIS.
+- **Deck v5** com 43 slides: termos de MLOps, 2 slides de trabalhos correlacionados, visão de componentes e vulnerabilidades.
+
+**Lição [BANCA]:** o risco das imagens estava no sistema base, não no nosso código. Medir antes de afirmar "seguro" mudou a conversa de "usamos não-root" para números e um plano de correção.
+
 ---
 
 ## Material para a banca
